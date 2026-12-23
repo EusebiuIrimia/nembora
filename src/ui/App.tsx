@@ -5,7 +5,9 @@ import type { Lobby, Seat, ToClient } from '../net/protocol';
 import { Room } from './Room';
 import { GameScreen } from './GameScreen';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
-import { setVolume } from './sound';
+import { setMusic, setVolume } from './sound';
+import { setWorld } from './skin';
+import { TipLayer } from './tip';
 
 export interface ChatLine { id: number; from: string; color: number; text: string }
 export interface Table { view: View; board: Board; seats: Seat[]; order: string[]; gameId: number; endsAt: number | null }
@@ -23,7 +25,7 @@ export function App() {
   const seq = useRef(0);
 
   const setPrefs = (p: Prefs) => { setPrefsState(p); savePrefs(p); };
-  useEffect(() => { setVolume(prefs.volume); document.documentElement.classList.toggle('calmo', prefs.calm); }, [prefs]);
+  useEffect(() => { setVolume(prefs.volume); setMusic(prefs.music); document.documentElement.classList.toggle('calmo', prefs.calm); }, [prefs]);
   const say = useCallback((text: string) => setToast({ id: ++seq.current, text }), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t); }, [toast]);
 
@@ -33,7 +35,7 @@ export function App() {
       else if (m.t === 'state') {
         if (m.board) board.current = m.board;
         if (board.current) setTable({ view: m.view, board: board.current, seats: m.seats, order: m.order, gameId: m.gameId, endsAt: m.left === null ? null : Date.now() + m.left });
-      } else if (m.t === 'chat') setChat((c) => [...c.slice(-99), { id: ++seq.current, from: m.from, color: m.color, text: m.text }]);
+      } else if (m.t === 'chat') setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c.slice(-99), { id: m.id, from: m.from, color: m.color, text: m.text }]));
       else if (m.t === 'error') say(m.text);
     },
     net(s: NetState, text?: string) { setNet({ s, text }); },
@@ -57,6 +59,8 @@ export function App() {
     return () => removeEventListener('beforeunload', warn);
   }, [session, table?.view.phase === 'over', !table]);
 
+  // Prima di disegnare le schermate: nomi, icone e colori delle risorse dipendono dalla modalità.
+  setWorld(table?.view.settings.world ?? lobby?.settings.world);
   const shared = { prefs, setPrefs, session: session!, lobby: lobby!, me, net, chat, say, leave };
   return (
     <>
@@ -66,6 +70,7 @@ export function App() {
             onJoin={(c, n) => begin(() => joinRoom(c, n, events))} onCancel={leave} />
         : table ? <GameScreen {...shared} table={table} /> : <Room {...shared} />}
       {session && net.s === 'refused' && lobby && <div class="velo"><div class="foglio stretto"><h2>Fuori dalla stanza</h2><p>{net.text}</p><button class="primario" onClick={leave}>Torna all’inizio</button></div></div>}
+      <TipLayer />
       <div class="avviso" role="status" aria-live="polite">{toast && <span key={toast.id}>{toast.text}</span>}</div>
     </>
   );

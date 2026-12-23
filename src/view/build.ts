@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Hex, Terrain } from '../game/types';
+import type { Hex, Terrain, World } from '../game/types';
 import { rand, type HasRng } from '../game/rng';
 
 /** Distanza fra il centro di un'isola e i suoi vertici, in unità 3D. */
@@ -26,14 +26,21 @@ export function paint(g: G, color: string, vary = 0, r: () => number = Math.rand
 const at = (g: G, x: number, y: number, z: number, ry = 0, s = 1) => g.scale(s, s, s).rotateY(ry).translate(x, y, z);
 const merge = (parts: G[]) => mergeGeometries(parts)!;
 
-const GROUND: Record<Terrain, [string, string]> = {
-  ambra: ['#8fa83a', '#7a5138'], rame: ['#d8875a', '#8a4a34'], lino: ['#9ed08a', '#7d6248'],
-  miele: ['#f3c94f', '#8d6236'], cristallo: ['#dfe9fb', '#66719c'], vortice: ['#a7a294', '#645f63'],
+/** Prato e roccia: ogni risorsa ha un colore di fondo ben distinto, riconoscibile da lontano. */
+const GROUND: Record<World, Record<Terrain, [string, string]>> = {
+  nembora: {
+    ambra: ['#93a02c', '#7a5138'], rame: ['#cf6a40', '#8a4a34'], lino: ['#7fb2ee', '#5d6a8c'],
+    miele: ['#f6c83c', '#8d6236'], cristallo: ['#cdbcf7', '#665c9c'], vortice: ['#a7a294', '#645f63'],
+  },
+  classica: {
+    ambra: ['#3f8f4c', '#6b4a34'], lino: ['#cc6a46', '#8a4632'], miele: ['#a9dc62', '#7d6248'],
+    rame: ['#efbe3c', '#8d6236'], cristallo: ['#aab4c4', '#5e6678'], vortice: ['#c9b795', '#7a6a58'],
+  },
 };
 
 /** Roccia sospesa: bordo esagonale irregolare che si assottiglia verso il basso. */
-function rock(t: Terrain, r: () => number): G[] {
-  const [grass, stone] = GROUND[t], R = S * 0.86, pos: number[] = [], top: number[] = [];
+function rock(t: Terrain, w: World, r: () => number): G[] {
+  const [grass, stone] = GROUND[w][t], R = S * 0.86, pos: number[] = [], top: number[] = [];
   const N = 18, rim: THREE.Vector3[][] = [];
   const depth = 1.5 + r() * 0.7;
   const layers = [[1, 0], [1.02, -0.16], [0.84, -0.5], [0.52, -depth * 0.66], [0.2, -depth]];
@@ -75,7 +82,8 @@ function scatter(n: number, r: () => number, min = 0.72, max = 1.42, gap = 0.34)
   return out;
 }
 
-const PROPS: Record<Terrain, (r: () => number) => G[]> = {
+type Props = Record<Terrain, (r: () => number) => G[]>;
+const PROPS: Props = {
   ambra: (r) => scatter(13, r).flatMap(([x, z]) => {
     const s = 0.75 + r() * 0.6, c = ['#f2952b', '#e2701f', '#f7b63c'][Math.floor(r() * 3)];
     return [
@@ -118,9 +126,54 @@ const PROPS: Record<Terrain, (r: () => number) => G[]> = {
   }),
 };
 
-export function islandGeometry(h: Hex, i: number): G {
+/** Modalità classica: pini, fornaci, pecore, grano e picchi, sempre su isole sospese. */
+const CLASSIC: Props = {
+  ambra: (r) => scatter(15, r, 0.74, 1.42, 0.32).flatMap(([x, z]) => {
+    const s = 0.85 + r() * 0.6, c = ['#1f6b3a', '#2d8247', '#3b9450'][Math.floor(r() * 3)];
+    return [at(paint(cyl(0.04, 0.055, 0.16, 5), '#6b4128'), x, 0, z, 0, s),
+      ...[0, 1, 2].map((i) => at(paint(cone(0.22 - i * 0.05, 0.27, 7).translate(0, 0.13 + i * 0.16, 0), c, 0.07, r), x, 0, z, i, s))];
+  }),
+  lino: (r) => [
+    ...scatter(3, r, 1.0, 1.15, 0.9).flatMap(([x, z]) => {
+      const a = Math.atan2(-x, -z);
+      return [at(paint(new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#a8452a', 0.09, r), x, 0, z, a),
+        at(paint(new THREE.CircleGeometry(0.11, 10, 0, Math.PI).translate(0, 0.02, 0.305), '#ffb347'), x, 0, z, a),
+        at(paint(cyl(0.05, 0.07, 0.34, 6).translate(0.08, 0.2, -0.05), '#7c3521', 0.05, r), x, 0, z, a)];
+    }),
+    ...scatter(7, r, 0.78, 1.42, 0.36).flatMap(([x, z]) => {
+      const a = r() * 6;
+      return [[-0.07, 0], [0.07, 0], [0, 1]].map(([dx, l]) => at(paint(new THREE.BoxGeometry(0.13, 0.07, 0.1).translate(dx, 0.035 + l * 0.075, 0), '#e0764c', 0.1, r), x, 0, z, a, 1.15));
+    }),
+  ],
+  miele: (r) => [
+    ...scatter(7, r, 0.82, 1.35, 0.5).flatMap(([x, z]) => {
+      const a = r() * 6, s = 0.95 + r() * 0.35;
+      return [
+        ...[[0, 0.21, 0, 0.15], [0.09, 0.2, 0.03, 0.12], [-0.1, 0.2, -0.02, 0.12], [0, 0.28, 0.02, 0.11]].map(([u, v, w, q]) => at(paint(new THREE.IcosahedronGeometry(q, 1).translate(u, v, w), '#fffaf0', 0.03, r), x, 0, z, a, s)),
+        at(paint(new THREE.IcosahedronGeometry(0.075, 1).scale(1.25, 1, 0.9).translate(0.24, 0.25, 0.02), '#4a4150'), x, 0, z, a, s),
+        ...[[0.08, 0.06], [0.08, -0.06], [-0.09, 0.06], [-0.09, -0.06]].map(([u, w]) => at(paint(cyl(0.02, 0.02, 0.12, 4).translate(u, 0, w), '#4a4150'), x, 0, z, a, s)),
+      ];
+    }),
+    ...scatter(18, r, 0.7, 1.48, 0.18).map(([x, z]) => at(paint(cone(0.045, 0.12, 4), '#76b73c', 0.08, r), x, 0, z)),
+  ],
+  rame: (r) => scatter(72, r, 0.68, 1.48, 0.115).flatMap(([x, z]) => {
+    const h = 0.22 + r() * 0.1;
+    return [at(paint(cyl(0.012, 0.016, h, 3), '#c98f22'), x, 0, z),
+      at(paint(new THREE.OctahedronGeometry(0.05, 0).scale(0.8, 2.1, 0.8), '#f9d763', 0.09, r), x, h + 0.05, z, r() * 6)];
+  }),
+  cristallo: (r) => [
+    ...scatter(5, r, 0.95, 1.2, 0.62).flatMap(([x, z]) => {
+      const h = 0.6 + r() * 0.55, a = r() * 6;
+      return [at(paint(cone(0.37, h, 5), '#7a869b', 0.1, r), x, -0.02, z, a), at(paint(cone(0.24, h * 0.62, 5), '#93a0b5', 0.08, r), x + 0.2, -0.02, z + 0.08, a + 1)];
+    }),
+    ...scatter(10, r, 0.72, 1.45, 0.27).map(([x, z]) => at(paint(new THREE.DodecahedronGeometry(0.1, 0), '#8590a3', 0.12, r), x, 0.05, z, r() * 6, 0.7 + r() * 0.7)),
+  ],
+  vortice: PROPS.vortice,
+};
+
+export function islandGeometry(h: Hex, i: number, w: World): G {
   const s: HasRng = { rng: i * 7919 + h.q * 131 + h.r * 17 + 5 }, r = () => rand(s);
-  return merge([...rock(h.terrain, r), ...PROPS[h.terrain](r)]);
+  return merge([...rock(h.terrain, w, r), ...(w === 'classica' ? CLASSIC : PROPS)[h.terrain](r)]);
 }
 
 /** Pietra sospesa su cui sorgono fari e osservatori. */

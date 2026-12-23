@@ -44,6 +44,10 @@ try {
   ok(true, 'l’ospite entra dal link d’invito');
   for (let i = 0; i < bots; i++) await host.click('text=Aggiungi un bot');
   await host.click('label:has-text("Libero")');
+  if (process.env.WORLD === 'classica') await host.click('label:has-text("Classica")');
+  await guest.fill('.chat input', 'Ciao a tutti'); await guest.click('.chat form button');
+  await host.waitForSelector('.chat li >> text=Ciao a tutti', { timeout: 10000 });
+  ok(true, 'la chat arriva all’altro giocatore');
   await shot(host, '2-stanza');
   await host.click('button:has-text("Inizia")');
   await guest.waitForSelector('.gioco canvas', { timeout: 20000 });
@@ -84,6 +88,12 @@ try {
   const a = await host.locator('.giocatori .nome').allTextContents(), b = await guest.locator('.giocatori .nome').allTextContents();
   ok(a.join() === b.join() && a.length === bots + 2, 'stessi giocatori sui due schermi: ' + a.join(', '));
 
+  await host.waitForSelector('.chat li >> text=Ciao a tutti');
+  await host.evaluate(() => { const b = document.querySelector('.comandi button:disabled').parentElement; b.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })); });
+  await host.waitForSelector('.spiega', { timeout: 5000 });
+  ok(/Costa|Ti manca|Aspetta|Si può/.test(await host.textContent('.spiega')), 'spiegazione sui pulsanti: ' + await host.textContent('.spiega'));
+  await shot(host, '3c-spiegazione'); await shot(guest, '4b-telefono');
+  await host.evaluate(() => document.querySelector('.comandi button:disabled').parentElement.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })));
   await host.click('[aria-label="Impostazioni"]');
   await host.click('[role=dialog] label:has-text("Simultanei")');
   await shot(host, '5-impostazioni');

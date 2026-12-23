@@ -12,6 +12,10 @@ La partita gira nella scheda di chi ospita, che va tenuta aperta. Se si ricarica
 
 Dal pannello Impostazioni chi ospita sceglie turni classici, simultanei o automatici (simultanei da 7 giocatori in su), anche a partita iniziata.
 
+Prima di iniziare si sceglie anche la modalità. **Nembora** usa ambra, rame, lino, miele e cristallo e pesca obiettivi diversi a ogni partita. **Classica** usa legno, mattoni, pecore, pietra e grano, con tre obiettivi sempre uguali. Costi e regole sono gli stessi.
+
+La musica lo-fi è composta dal codice (`src/ui/music.ts`): nessun brano esterno.
+
 ## Collegamento
 
 I browser si parlano direttamente via WebRTC. Per trovarsi usano il servizio pubblico gratuito di [PeerJS](https://peerjs.com). Alcune reti aziendali o mobili bloccano i collegamenti diretti: in quel caso conviene provare un'altra rete.

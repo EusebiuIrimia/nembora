@@ -23,6 +23,11 @@ const TURN_HINT = {
   auto: 'Classici fino a 6 giocatori, simultanei da 7 in su.',
 };
 
+const WORLD_HINT = {
+  nembora: 'Ambra, rame, lino, miele e cristallo. Gli obiettivi cambiano a ogni partita.',
+  classica: 'Legno, mattoni, pecore, pietra e grano. Tre obiettivi sempre uguali.',
+};
+
 export function MatchSettings({ s, onChange, isHost, inGame }: { s: Settings; onChange: (s: Settings) => void; isHost: boolean; inGame: boolean }) {
   const set = (x: Partial<Settings>) => onChange({ ...s, ...x });
   const off = !isHost;
@@ -30,11 +35,12 @@ export function MatchSettings({ s, onChange, isHost, inGame }: { s: Settings; on
     <div class="impostazioni">
       {off && <p class="nota">Solo chi ospita può cambiare queste regole.</p>}
       {inGame && isHost && <p class="nota">Le modifiche valgono dal prossimo turno.</p>}
+      <Choice label="Modalità" off={off || inGame} value={s.world} hint={WORLD_HINT[s.world]} options={[['nembora', 'Nembora'], ['classica', 'Classica']]} onChange={(world) => set({ world })} />
       <Choice label="Turni" off={off} value={s.turnMode} hint={TURN_HINT[s.turnMode]} options={[['auto', 'Automatici'], ['classici', 'Classici'], ['simultanei', 'Simultanei']]} onChange={(turnMode) => set({ turnMode })} />
       <Choice label="Tempo per turno" off={off} value={s.timer} options={[[0, 'Libero'], [45, '45 s'], [90, '90 s'], [150, '150 s']]} onChange={(timer) => set({ timer })} />
       <Choice label="Punti per vincere" off={off} value={s.target} options={[[8, '8'], [10, '10'], [12, '12'], [14, '14']]} onChange={(target) => set({ target })} />
       <Choice label="Risorse in mano al sicuro dalla tempesta" off={off} value={s.handLimit} options={[[7, '7'], [8, '8'], [10, '10'], [99, 'Tutte']]} onChange={(handLimit) => set({ handLimit })} />
-      <Choice label="Obiettivi in gioco" off={off || inGame} value={s.objectives} options={[[0, 'Nessuno'], [2, '2'], [3, '3'], [4, '4']]} onChange={(objectives) => set({ objectives })} />
+      <Choice label="Obiettivi in gioco" off={off || inGame || s.world === 'classica'} value={s.world === 'classica' ? 3 : s.objectives} options={[[0, 'Nessuno'], [2, '2'], [3, '3'], [4, '4']]} onChange={(objectives) => set({ objectives })} />
       <Choice label="Bravura dei bot" off={off} value={s.botLevel} options={[['tranquillo', 'Tranquilli'], ['esperto', 'Esperti']]} onChange={(botLevel) => set({ botLevel })} />
     </div>
   );
@@ -55,7 +61,8 @@ export function SettingsSheet(p: { settings: Settings; onSettings: (s: Settings)
           <div class="impostazioni">
             <Choice label="Qualità grafica" value={p.prefs.quality} hint="Se il telefono si scalda o va a scatti, scegli Leggera." options={[['alta', 'Alta'], ['bassa', 'Leggera']]} onChange={(quality) => p.setPrefs({ ...p.prefs, quality })} />
             <Choice label="Animazioni" value={p.prefs.calm ? 'no' : 'si'} options={[['si', 'Attive'], ['no', 'Ridotte']]} onChange={(v) => p.setPrefs({ ...p.prefs, calm: v === 'no' })} />
-            <Choice label="Volume" value={p.prefs.volume} options={[[0, 'Muto'], [0.25, 'Basso'], [0.5, 'Medio'], [1, 'Alto']]} onChange={(volume) => p.setPrefs({ ...p.prefs, volume })} />
+            <Choice label="Musica" value={p.prefs.music} options={[[0, 'Spenta'], [0.25, 'Bassa'], [0.5, 'Media'], [1, 'Alta']]} onChange={(music) => p.setPrefs({ ...p.prefs, music })} />
+            <Choice label="Effetti sonori" value={p.prefs.volume} options={[[0, 'Muto'], [0.25, 'Basso'], [0.5, 'Medio'], [1, 'Alto']]} onChange={(volume) => p.setPrefs({ ...p.prefs, volume })} />
           </div>
         )}
         <footer class="riga">

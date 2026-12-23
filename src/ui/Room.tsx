@@ -4,13 +4,14 @@ import type { ChatLine } from './App';
 import { COLORS } from './text';
 import { Icon } from './icons';
 import { MatchSettings } from './Settings';
+import { Chat } from './Chat';
 
 export interface Shared {
   session: Session; lobby: Lobby; me: string; net: { s: NetState; text?: string }; chat: ChatLine[];
   say: (t: string) => void; leave: () => void;
 }
 
-export function Room({ session, lobby, me, net, say, leave }: Shared) {
+export function Room({ session, lobby, me, net, chat, say, leave }: Shared) {
   const { host } = session, mine = lobby.seats.find((s) => s.id === me), link = inviteLink(lobby.code);
   const share = async () => {
     try {
@@ -22,6 +23,7 @@ export function Room({ session, lobby, me, net, say, leave }: Shared) {
     <main class="stanza">
       <header><h1>Nembora</h1><button onClick={leave}><Icon n="esci" size={18} />{host ? 'Chiudi la stanza' : 'Esci'}</button></header>
       <div class="colonne">
+        <div class="pila">
         <section class="foglio">
           <h2>Giocatori <small>{lobby.seats.length} di {MAX_PLAYERS}</small></h2>
           <ul class="posti">
@@ -54,6 +56,8 @@ export function Room({ session, lobby, me, net, say, leave }: Shared) {
           ) : <p class="nota">Aspettiamo che chi ospita inizi la partita.</p>}
           {host && <p class="nota">La partita gira nella tua scheda: tienila aperta finché giocate.</p>}
         </section>
+        <section class="foglio"><Chat chat={chat} session={session} /></section>
+        </div>
         <section class="foglio"><h2>Impostazioni</h2><MatchSettings s={lobby.settings} isHost={!!host} inGame={false} onChange={(s) => host?.setSettings(s)} /></section>
       </div>
     </main>

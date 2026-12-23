@@ -117,3 +117,18 @@ describe('regole', () => {
     expect(v.players[2].handCount).toBe(total(g.players[2].hand));
   });
 });
+
+describe('modalità', () => {
+  it('la classica ha sempre gli stessi obiettivi, Nembora ne pesca di diversi', () => {
+    const goals = (world: 'classica' | 'nembora') => new Set([1, 2, 3, 4, 5, 6].map((s) => make(4, s, { world }).objectives.map((o) => o.id).join()));
+    expect([...goals('classica')]).toEqual(['rotta,costa,astronomo']);
+    expect(goals('nembora').size).toBeGreaterThan(1);
+  });
+  it('una partita classica arriva alla fine', () => {
+    expect(play(make(5, 4, { world: 'classica' })).phase).toBe('over');
+  });
+  it('il registro dice dove si è costruito', () => {
+    const g = afterSetup(3, 2);
+    expect(g.log.filter((e) => e.k === 'faro').every((e) => g.owner[e.at!.id] === e.p)).toBe(true);
+  });
+});

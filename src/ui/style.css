@@ -33,6 +33,7 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 .stanza { max-width: 1020px; margin: 0 auto; padding: 20px 16px 40px; }
 .stanza > header { margin-bottom: 16px; color: #fff; } .stanza > header button { color: var(--ink); }
 .colonne { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.pila { display: grid; gap: 16px; }
 .posti li { display: flex; align-items: center; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--line); }
 .posti span { color: var(--soft); flex: 1; }
 .colori { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
@@ -66,9 +67,10 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 .giocatori .tocca { background: #fff; outline: 3px solid var(--c); } .giocatori .io .nome { text-decoration: underline 2px; text-underline-offset: 3px; }
 .giocatori .assente { opacity: .55; }
 .conti { display: flex; gap: 4px; font-size: .82rem; font-variant-numeric: tabular-nums; }
-.mazzetto { min-width: 20px; padding: 2px 4px; text-align: center; border-radius: 4px; background: var(--sand); } .mazzetto.vento { background: #cfe3f7; } .soffi { min-width: 20px; padding: 2px 4px; text-align: center; border-radius: 10px; background: #d5f0e6; }
+.mazzetto { min-width: 32px; padding: 2px 5px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border-radius: 4px; background: var(--sand); } .mazzetto.vento { background: #cfe3f7; }
 
-.stato { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: 14px; padding: 8px 16px; min-height: 46px; max-width: calc(100vw - 500px); }
+.stato { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: 14px; padding: 8px 16px; min-height: 46px; max-width: calc(100vw - 540px); box-shadow: inset 0 -4px 0 var(--c); }
+.stato p { font-weight: 600; font-size: 1.08rem; line-height: 1.2; } .stato small { font-size: .88rem; opacity: .85; }
 .orologio { font-variant-numeric: tabular-nums; font-weight: 600; } .orologio.poco { color: #ffb09f; }
 .dadi { display: flex; align-items: center; gap: 5px; } .dadi b { font-size: 1.2rem; margin-left: 3px; }
 .dado { width: 30px; height: 30px; padding: 4px; border-radius: 7px; background: #fff8e8; display: grid; grid-template-columns: repeat(3, 1fr); place-items: center; animation: rotola .45s ease-out; }
@@ -76,43 +78,67 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 @keyframes rotola { from { transform: rotate(-200deg) scale(.4); } }
 
 .strumenti { position: absolute; top: 12px; right: 12px; display: flex; background: rgba(255, 250, 240, .92); border-radius: 14px; }
-.obiettivi { position: absolute; top: 68px; right: 12px; width: 218px; display: grid; gap: 5px; }
-.obiettivi li { background: rgba(255, 250, 240, .9); border-radius: 12px; padding: 6px 12px; font-size: .84rem; line-height: 1.25; display: grid; }
-.obiettivi b { font-size: .95rem; font-weight: 600; } .obiettivi .preso { box-shadow: inset 0 0 0 3px var(--c); }
+.colonna { position: absolute; top: 68px; right: 12px; bottom: 12px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
+.obiettivi { display: grid; gap: 4px; }
+.obiettivi li { background: rgba(255, 250, 240, .93); border-radius: 12px; padding: 6px 12px; font-size: .88rem; }
+.obiettivi .con-spiega { display: flex; justify-content: space-between; gap: 8px; } .obiettivi b { font-weight: 600; } .obiettivi span span { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .obiettivi .preso { box-shadow: inset 0 0 0 3px var(--c); }
+.registro, .chat { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1 1 0; }
+.registro h2, .chat h2 { font-size: 1.05rem; }
+.registro ul, .chat ul { flex: 1 1 0; min-height: 60px; overflow: auto; font-size: .9rem; overscroll-behavior: contain; }
+.registro li, .chat li { display: flex; gap: 7px; align-items: baseline; padding: 2px 0; overflow-wrap: anywhere; } .registro .pedina, .chat .pedina { width: 10px; height: 10px; }
+.registro .giro { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 5px; font-weight: 600; }
+.registro li button { display: inline; min-height: 0; padding: 0; background: none; text-align: left; font-weight: 400; border-radius: 4px; text-decoration: underline dotted; text-underline-offset: 3px; }
+.chat form { display: flex; gap: 6px; } .chat form input { min-width: 0; }
+.colonna .registro, .colonna .chat { background: rgba(255, 250, 240, .95); border-radius: 16px; padding: 10px 12px; }
+.stanza .chat { min-height: 200px; }
+.notizie { display: none; }
+.nuovi { position: absolute; top: 3px; right: 3px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--coral); color: #fff; font: 600 12px/18px 'Fredoka Variable', sans-serif; }
+.strumenti .icona { position: relative; }
+.con-spiega { display: contents; } .comandi .con-spiega, .strumenti .con-spiega, .risorsa .con-spiega { display: flex; } .risorsa .con-spiega { align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.con-spiega > button { flex: 1; } .con-spiega button:disabled { pointer-events: none; }
+.giocatori .con-spiega { display: flex; }
+.spiega { position: fixed; z-index: 50; width: max-content; max-width: 260px; transform: translate(-50%, -100%); background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 14px; font-size: .92rem; line-height: 1.35; pointer-events: none; animation: appare .12s ease-out; box-shadow: var(--shadow); }
+.spiega.sotto { transform: translate(-50%, 0); } .spiega b { font-weight: 600; font-size: 1rem; } .spiega .prezzo { display: flex; align-items: center; gap: 6px; margin: 3px 0; } .spiega .prezzo .costo { background: #fff8e8; border-radius: 8px; padding: 3px 6px; } .spiega .serve { color: #ffc7ab; margin-top: 3px; }
+@keyframes appare { from { opacity: 0; } }
+.tocca-a-te { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none; font-size: clamp(2.4rem, 7vw, 4.2rem); font-weight: 700; color: #fff; background: var(--teal); border-radius: 24px; padding: 6px 34px; white-space: nowrap; animation: annuncio 1.5s ease-out both; }
+@keyframes annuncio { 0% { opacity: 0; scale: .7; } 14%, 72% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1.04; } }
 
 .plancia { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--paper); border-radius: 18px; box-shadow: var(--shadow); padding: 10px; display: grid; gap: 8px; max-width: calc(100vw - 24px); }
 .mano { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-.risorsa { display: flex; align-items: center; justify-content: center; gap: 6px; background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 4px 8px; min-height: 42px; }
-.risorsa b { font-size: 1.25rem; font-variant-numeric: tabular-nums; animation: salta .3s ease-out; } .risorsa span { font-size: .85rem; color: var(--soft); } .risorsa.vuota { opacity: .5; }
+.risorsa { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 4px 8px; min-height: 42px; }
+.risorsa b { font-size: 1.25rem; font-variant-numeric: tabular-nums; animation: salta .3s ease-out; } .risorsa span { font-size: .85rem; color: var(--soft); } .risorsa.vuota .con-spiega { opacity: .5; }
+.risorsa em { position: absolute; top: -15px; right: -4px; font-style: normal; font-weight: 700; background: #2ca584; color: #fff; border-radius: 12px; padding: 1px 9px; animation: salta .35s ease-out; }
 @keyframes salta { from { transform: scale(1.7); } }
 .comandi { display: flex; gap: 6px; }
-.costruisci { flex-direction: column; gap: 1px; min-width: 88px; min-height: 66px; padding: 5px 8px; font-size: .88rem; } .costruisci.scelto { background: var(--ink); color: #fff; }
+.costruisci { flex-direction: column; gap: 1px; min-width: 88px; min-height: 66px; padding: 5px 8px; font-size: .88rem; } .costruisci.pronto { background: #cdeee2; box-shadow: inset 0 0 0 2px #2ca584; } .costruisci.scelto { background: var(--ink); color: #fff; }
 .costo { display: inline-flex; min-height: 14px; } .grande { min-width: 136px; font-size: 1.05rem; }
+.invita { animation: invita 1.3s ease-in-out infinite; } @keyframes invita { 50% { background: var(--coral); } }
 .pallini { display: flex; gap: 4px; height: 22px; align-items: center; } .pallini i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; } .pallini .pieno { background: #2ca584; }
 
 .offerte { position: absolute; left: 12px; bottom: 12px; width: 268px; max-height: 44vh; overflow: auto; display: grid; gap: 6px; z-index: 5; }
 .offerte li { background: var(--paper); border-radius: 14px; padding: 10px 12px; box-shadow: inset 0 0 0 3px var(--c), var(--shadow); display: grid; gap: 6px; }
 .patto { display: flex; gap: 12px; flex-wrap: wrap; } .sacca, .sacca span { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; } .sacca { gap: 8px; }
 .linea { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: var(--coral); color: #fff; border-radius: 12px; padding: 8px 16px; z-index: 6; }
-.fianco { position: absolute; right: 12px; top: 68px; bottom: 12px; width: 300px; z-index: 8; background: var(--paper); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
-.fianco ul { flex: 1 1 0; overflow: auto; font-size: .92rem; } .fianco li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; overflow-wrap: anywhere; } .fianco li .pedina { width: 10px; height: 10px; }
-.fianco form { display: flex; gap: 6px; }
+.fianco { position: absolute; right: 64px; top: 120px; bottom: 210px; width: min(340px, calc(100vw - 72px)); z-index: 8; background: var(--paper); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.fianco > .icona { position: absolute; top: 2px; right: 2px; }
 .passi { display: flex; align-items: center; gap: 8px; } .passi b { min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; } .passi button { width: 44px; padding: 0; font-size: 1.2rem; }
 .passi-lista, .scambio > div { display: grid; gap: 6px; } .scambio { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .carte { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; } .carte li { background: #e4f0f8; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: .9rem; } .carte button { margin-top: auto; background: var(--teal); color: #fff; }
 .classifica li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); } .classifica span { flex: 1; }
 .regole { display: grid; gap: 10px; } .listino li { display: flex; gap: 10px; align-items: center; padding: 3px 0; } .listino span:nth-child(2) { min-width: 120px; }
 
-@media (max-width: 1000px) {
+@media (max-width: 1279px) {
   .giocatori { top: 8px; left: 8px; right: 8px; width: auto; display: flex; overflow-x: auto; padding: 3px; }
   .giocatori li { flex: none; grid-template-columns: 30px auto; gap: 1px 7px; padding: 4px 8px 4px 4px; }
-  .giocatori .punti { grid-row: span 2; height: 38px; } .giocatori .nome { max-width: 84px; font-size: .88rem; } .conti { font-size: .72rem; } .conti span { padding: 0 3px; }
+  .giocatori .punti { grid-row: span 2; height: 38px; } .giocatori .nome { max-width: 84px; font-size: .88rem; } .conti { font-size: .72rem; }
   .stato { top: 66px; max-width: calc(100vw - 16px); width: max-content; font-size: .92rem; padding: 5px 12px; }
   .strumenti { top: 120px; right: 8px; flex-direction: column; }
-  .obiettivi { display: none; }
+  .notizie { display: grid; gap: 3px; position: absolute; top: 122px; left: 8px; right: 62px; justify-items: start; pointer-events: none; font-size: .85rem; }
+  .notizie li { display: flex; align-items: center; gap: 6px; background: rgba(255, 250, 240, .9); border-radius: 10px; padding: 2px 10px; animation: su .2s ease-out; } .notizie .pedina { width: 10px; height: 10px; }
   .plancia { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); transform: none; max-width: none; padding: 8px; }
   .risorsa { padding: 2px; } .risorsa span { display: none; }
   .comandi { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr 1fr; gap: 5px; } .costruisci { min-width: 0; min-height: 60px; padding: 4px 0; font-size: .72rem; } .grande { grid-column: 1 / -1; min-height: 46px; }
-  .offerte { left: 8px; right: 60px; width: auto; bottom: 204px; max-height: 30vh; } .fianco { left: 8px; right: 8px; width: auto; }
+  .offerte { left: 8px; right: 60px; width: auto; max-width: 340px; bottom: 204px; max-height: 30vh; }
+  .ultimo { grid-column: 1 / -1; } .stato small { font-size: .78rem; display: block; line-height: 1.2; } .stato p { font-size: .98rem; }
 }
 .calmo *, .calmo *::before { animation: none !important; transition: none !important; }

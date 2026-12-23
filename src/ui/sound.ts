@@ -1,7 +1,10 @@
+import { playMusic } from './music';
+
 /** Suoni sintetizzati al volo: nessun file da scaricare. */
 let ctx: AudioContext | null = null;
-let volume = 0.5;
+let volume = 0.5, music = 0;
 export const setVolume = (v: number) => (volume = v);
+export function setMusic(v: number) { music = v; if (ctx) playMusic(ctx, v); }
 
 function tone(f: number, at: number, len: number, type: OscillatorType = 'sine', gain = 0.2, to = f) {
   if (!ctx) return;
@@ -28,4 +31,5 @@ export function play(k: keyof typeof SOUNDS) {
   } catch { /* audio non disponibile */ }
 }
 /** I browser permettono l'audio solo dopo un gesto. */
-addEventListener('pointerdown', () => { try { ctx ??= new AudioContext(); void ctx.resume(); } catch { /* idem */ } }, { once: true });
+const wake = () => { try { ctx ??= new AudioContext(); void ctx.resume(); playMusic(ctx, music); } catch { /* idem */ } };
+for (const e of ['pointerup', 'keydown']) addEventListener(e, wake, { once: true });

@@ -11,7 +11,7 @@ export type ToHost =
 export type ToClient =
   | { t: 'lobby'; you: string; lobby: Lobby }
   | { t: 'state'; view: View; seats: Seat[]; order: string[]; board?: Board; gameId: number; left: number | null }
-  | { t: 'chat'; from: string; color: number; text: string }
+  | { t: 'chat'; id: number; from: string; color: number; text: string }
   | { t: 'error'; text: string }
   | { t: 'refused'; text: string }
   | { t: 'pong' };

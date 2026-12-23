@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Board, View } from '../game/types';
+import type { Board, Res, View } from '../game/types';
 import { COLORS } from '../ui/text';
-import { RES_COLOR, resPath } from '../ui/icons';
+import { getWorld, look } from '../ui/skin';
 import { balloonGeometry, faroGeometry, islandGeometry, lampGeometry, osservatorioGeometry, ponteGeometry, S, stoneGeometry, stormGeometry } from './build';
 
 export type Pick = { kind: 'v' | 'e' | 'h'; ids: number[] } | null;
 export type Quality = 'alta' | 'bassa';
+export type Place = { kind: 'v' | 'e' | 'h' | 'd'; id: number };
 
 const X = (x: number) => x * S;
 const ease = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
@@ -39,6 +40,12 @@ export class BoardScene {
   private down = { x: 0, y: 0 };
   private hover: THREE.Mesh | null = null;
   private geo = new Map<string, THREE.BufferGeometry>();
+  private fx: { o: THREE.Object3D; t: number; len: number; run: (k: number) => void }[] = [];
+  private flash = 12;
+  private odd = false;
+  private owner: number[] = [];
+  /** Segnala cosa c'è sotto il puntatore, per le spiegazioni sulla mappa. */
+  onHover: (p: Place | null, x: number, y: number, touch: boolean) => void = () => {};
   onPick: (kind: 'v' | 'e' | 'h', id: number) => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement, quality: Quality, private calm: boolean) {
@@ -71,12 +78,15 @@ export class BoardScene {
       if (Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 8) return;
       const m = this.hit(e);
       if (m) this.onPick(m.userData.kind, m.userData.id);
+      else if (e.pointerType !== 'mouse') this.onHover(this.placeAt(e), e.clientX, e.clientY, true);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
       this.hover = this.hit(e);
       canvas.style.cursor = this.hover ? 'pointer' : '';
+      this.onHover(e.buttons ? null : this.placeAt(e), e.clientX, e.clientY, false);
     });
+    canvas.addEventListener('pointerleave', () => this.onHover(null, 0, 0, false));
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
     this.resize();
     const loop = () => { this.frame = requestAnimationFrame(loop); this.render(); };
@@ -85,10 +95,27 @@ export class BoardScene {
 
   dispose() { cancelAnimationFrame(this.frame); this.controls.dispose(); this.renderer.dispose(); }
 
-  private hit(e: PointerEvent): THREE.Mesh | null {
-    if (!this.hits.length) return null;
+  private ray(e: PointerEvent) {
     const r = this.canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
+    return ray;
+  }
+  /** Lo scalo, l'edificio o l'isola nel punto indicato. */
+  private placeAt(e: PointerEvent): Place | null {
+    const b = this.board, ray = this.ray(e).ray;
+    if (!b) return null;
+    const d = this.balloons.findIndex((o) => ray.distanceToPoint(o.position.clone().setY(0.6)) < 0.75);
+    if (d >= 0) return { kind: 'd', id: d };
+    const v = b.vertices.findIndex((p, i) => this.owner[i] >= 0 && ray.distanceToPoint(new THREE.Vector3(X(p.x), 0.4, X(p.y))) < 0.42);
+    if (v >= 0) return { kind: 'v', id: v };
+    const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1), new THREE.Vector3());
+    const h = p ? b.hexes.findIndex((q) => Math.hypot(X(q.x) - p.x, X(q.y) - p.z) < S * 0.82) : -1;
+    return h >= 0 ? { kind: 'h', id: h } : null;
+  }
+
+  private hit(e: PointerEvent): THREE.Mesh | null {
+    if (!this.hits.length) return null;
+    const ray = this.ray(e);
     return (ray.intersectObjects(this.hits)[0]?.object as THREE.Mesh) ?? null;
   }
 
@@ -105,8 +132,8 @@ export class BoardScene {
   fit() {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
     if (!this.board || !w || !h) return;
-    const wide = w > 1000;
-    const free = wide ? { l: 235, r: 235, t: 66, b: 160 } : { l: 6, r: 52, t: 112, b: 200 };
+    const wide = w >= 1280;
+    const free = wide ? { l: 238, r: 292, t: 78, b: 164 } : { l: w > 700 ? 230 : 6, r: 52, t: 128, b: 200 };
     const fw = Math.max(120, w - free.l - free.r), fh = Math.max(120, h - free.t - free.b);
     const pts = [...this.board.vertices.map((v) => new THREE.Vector3(X(v.x), 0, X(v.y))),
       ...this.balloons.flatMap((o) => [new THREE.Vector3(o.position.x, 1.5, o.position.z), new THREE.Vector3(o.position.x, -0.3, o.position.z + 0.5)])];
@@ -183,14 +210,14 @@ export class BoardScene {
 
   setBoard(b: Board) {
     this.board = b;
-    this.world.clear(); this.pieces.clear(); this.tokens = []; this.balloons = []; this.grow = [];
+    this.world.clear(); this.pieces.clear(); this.tokens = []; this.balloons = []; this.grow = []; this.fx = [];
     b.hexes.forEach((h, i) => {
-      const o = this.mesh(islandGeometry(h, i));
+      const o = this.mesh(islandGeometry(h, i, getWorld()));
       o.position.set(X(h.x), TOP_OFFSET(i), X(h.y));
       this.world.add(o);
-      if (h.num) {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(h.num), transparent: true }));
-        s.position.set(X(h.x), 0.62, X(h.y)); s.scale.setScalar(1.02); s.userData.hex = i;
+      if (h.num && h.terrain !== 'vortice') {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(h.num, h.terrain), transparent: true, depthTest: false }));
+        s.position.set(X(h.x), 0.5, X(h.y)); s.scale.set(TOKEN_W, TOKEN_H, 1); s.renderOrder = 1; s.userData.hex = i;
         this.tokens.push(s); this.world.add(s);
       }
     });
@@ -201,7 +228,7 @@ export class BoardScene {
 
     b.docks.forEach((d, i) => {
       const e = b.edges[d.edge], h = b.hexes[e.hexes[0]], dir = new THREE.Vector3(e.x - h.x, 0, e.y - h.y).normalize();
-      const g = new THREE.Group(), color = d.res ? RES_COLOR[d.res] : '#e4573d';
+      const g = new THREE.Group(), color = d.res ? look(d.res).color : '#e4573d';
       g.add(this.mesh(this.g('b' + color, () => balloonGeometry(color))));
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: dockTexture(d.res), transparent: true }));
       label.position.set(0, 0.1, 0.5); label.scale.set(1.6, 0.8, 1); label.renderOrder = 2;
@@ -220,6 +247,7 @@ export class BoardScene {
   update(v: View) {
     const b = this.board;
     if (!b) return;
+    this.owner = v.owner;
     const want = new Set<string>();
     const put = (key: string, make: () => THREE.Object3D) => {
       want.add(key);
@@ -263,6 +291,47 @@ export class BoardScene {
     this.board?.hexes.forEach((h, i) => { if (h.num === sum && i !== storm) this.glow.set(i, 1.6); });
   }
 
+  private spot(p: { kind: string; id: number }) {
+    const b = this.board!, q = p.kind === 'v' ? b.vertices[p.id] : p.kind === 'e' ? b.edges[p.id] : b.hexes[p.id];
+    return new THREE.Vector3(X(q.x), 0, X(q.y));
+  }
+  private effect(o: THREE.Object3D, len: number, run: (k: number) => void, delay = 0) {
+    o.visible = false; this.world.add(o);
+    this.fx.push({ o, t: -delay, len, run });
+  }
+  /** Colonna di luce e nome del giocatore: mostra dove è appena successo qualcosa. */
+  ping(p: { kind: string; id: number }, color: string, name: string) {
+    if (!this.board) return;
+    const at = this.spot(p), mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const g = new THREE.Group(), ring = new THREE.Mesh(this.g('ping', () => new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2)), mat);
+    const beam = new THREE.Mesh(this.g('beam', () => new THREE.CylinderGeometry(0.1, 0.24, 3.4, 12, 1, true).translate(0, 1.7, 0)), mat);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(name, color), transparent: true, depthTest: false }));
+    tag.scale.set(2.6, 0.65, 1); tag.position.y = 2.1; tag.renderOrder = 8;
+    g.add(ring, beam, tag); g.position.copy(at).setY(0.12);
+    this.effect(g, 2.6, (k) => {
+      const fade = Math.min(1, (1 - k) * 3);
+      ring.scale.setScalar(this.calm ? 1 : 0.4 + ((k * 2.6) % 1) * 1.2);
+      mat.opacity = 0.6 * fade; tag.material.opacity = fade;
+    });
+  }
+  /** Le risorse prodotte salgono dagli edifici che le ricevono. */
+  harvest(sum: number, v: View) {
+    this.board?.hexes.forEach((h, i) => {
+      if (h.num !== sum || i === v.storm || h.terrain === 'vortice') return;
+      for (const id of h.v) {
+        const o = v.owner[id];
+        if (o < 0) continue;
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gainTexture(h.terrain, v.level[id], COLORS[v.players[o].color].hex), transparent: true, depthTest: false }));
+        const from = this.spot({ kind: 'h', id: i }).setY(0.8), to = this.spot({ kind: 'v', id }).setY(1.5);
+        s.scale.set(1.5, 0.75, 1); s.renderOrder = 7;
+        this.effect(s, 2.4, (k) => {
+          s.position.lerpVectors(from, to, this.calm ? 1 : 1 - (1 - Math.min(1, k * 2.2)) ** 3);
+          s.material.opacity = Math.min(1, (1 - k) * 4);
+        }, 0.35);
+      }
+    });
+  }
+
   setPicks(p: Pick) {
     this.spots.clear(); this.hits = []; this.hover = null; this.canvas.style.cursor = '';
     if (!p || !this.board) return;
@@ -293,16 +362,30 @@ export class BoardScene {
       this.clouds.uniforms.t.value = t;
       for (const b of this.balloons) b.position.y = -0.1 + Math.sin(t * 0.9 + b.userData.phase * 1.7) * 0.09;
       this.storm.rotation.y = t * 0.35;
-      this.bolt.intensity = Math.sin(t * 1.3) > 0.93 && Math.sin(t * 47) > 0 ? 60 : 0;
+      // Un solo lampo morbido ogni 18-35 secondi.
+      this.flash -= dt;
+      this.bolt.intensity = this.flash < 0 ? 34 * Math.sin(Math.min(1, -this.flash / 0.5) * Math.PI) : 0;
+      if (this.flash < -0.5) this.flash = 18 + Math.random() * 17;
+      // La tempesta gira e le mongolfiere ondeggiano: l'ombra va ridisegnata insieme a loro.
+      this.odd = !this.odd;
+      if (this.odd) this.renderer.shadowMap.needsUpdate = true;
     }
     this.storm.position.lerp(this.stormTo, this.calm ? 1 : 1 - Math.exp(-dt * 3.2));
     if (this.grow.length) {
       this.grow = this.grow.filter((g) => { g.t = Math.min(1, g.t + dt * 2.4); g.o.scale.setScalar(Math.max(0.01, ease(g.t))); return g.t < 1; });
       this.renderer.shadowMap.needsUpdate = true;
     }
+    this.fx = this.fx.filter((f) => {
+      f.t += dt;
+      if (f.t >= f.len) { this.world.remove(f.o); return false; }
+      f.o.visible = f.t >= 0;
+      if (f.t >= 0) f.run(f.t / f.len);
+      return true;
+    });
     for (const s of this.tokens) {
       const k = this.glow.get(s.userData.hex) ?? 0;
-      s.scale.setScalar(1.02 * (1 + Math.sin(Math.min(1, k) * Math.PI) * 0.45));
+      const z = 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.4;
+      s.scale.set(TOKEN_W * z, TOKEN_H * z, 1);
       if (k > 0) this.glow.set(s.userData.hex, k - dt);
     }
     if (this.hits.length) {
@@ -314,6 +397,7 @@ export class BoardScene {
 }
 
 /** Le isole galleggiano a quote appena diverse. */
+const TOKEN_W = 1.72, TOKEN_H = 1.075;
 const TOP_OFFSET = (i: number) => -0.05 + ((i * 37) % 7) * 0.018;
 
 const cache = new Map<string, THREE.Texture>();
@@ -328,23 +412,51 @@ function texture(key: string, w: number, h: number, draw: (c: CanvasRenderingCon
   }
   return cache.get(key)!;
 }
-function numberTexture(n: number) {
-  return texture('n' + n, 192, 192, (c) => {
+function icon(c: CanvasRenderingContext2D, r: Res, x: number, y: number, size: number, fill = '#fff') {
+  c.save(); c.translate(x - size / 2, y - size / 2); c.scale(size / 24, size / 24);
+  c.fillStyle = fill; c.fill(new Path2D(look(r).path)); c.restore();
+}
+function pill(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string) {
+  c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, h / 2); c.fill();
+}
+const FONT = '"Fredoka Variable", system-ui, sans-serif';
+
+/** Segnale di un'isola: a sinistra la risorsa, a destra il numero che la fa produrre. */
+function numberTexture(n: number, res: Res) {
+  return texture(`n${n}${getWorld()}${res}`, 256, 160, (c) => {
     const hot = n === 6 || n === 8, p = 6 - Math.abs(7 - n);
-    c.fillStyle = 'rgba(40,24,40,.28)'; c.beginPath(); c.arc(96, 102, 78, 0, 7); c.fill();
-    c.fillStyle = hot ? '#d8402b' : '#fff8e8'; c.beginPath(); c.arc(96, 94, 78, 0, 7); c.fill();
-    c.lineWidth = 6; c.strokeStyle = hot ? '#ffd9a8' : '#c9a66b'; c.beginPath(); c.arc(96, 94, 69, 0, 7); c.stroke();
-    c.fillStyle = hot ? '#fff' : '#2c2742';
-    c.font = '700 88px "Fredoka Variable", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(String(n), 96, 86);
-    for (let i = 0; i < p; i++) { c.beginPath(); c.arc(96 + (i - (p - 1) / 2) * 15, 139, 5, 0, 7); c.fill(); }
+    pill(c, 6, 22, 244, 132, 'rgba(40,24,40,.3)');
+    pill(c, 6, 12, 244, 132, '#fff8e8');
+    c.fillStyle = look(res).color; c.beginPath(); c.arc(72, 78, 58, 0, 7); c.fill();
+    icon(c, res, 72, 78, 78);
+    c.fillStyle = hot ? '#d8402b' : '#2c2742';
+    c.font = `700 88px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(n), 184, 72);
+    for (let i = 0; i < p; i++) { c.beginPath(); c.arc(184 + (i - (p - 1) / 2) * 15, 122, 5.5, 0, 7); c.fill(); }
   });
 }
-function dockTexture(res: keyof typeof RES_COLOR | null) {
-  return texture('d' + res, 256, 128, (c) => {
-    c.fillStyle = '#2c2742'; c.beginPath(); c.roundRect(6, 14, 244, 100, 50); c.fill();
-    c.fillStyle = '#fff'; c.font = '700 82px "Fredoka Variable", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(res ? '2:1' : '3:1', res ? 164 : 128, 68);
-    if (res) { c.save(); c.translate(22, 28); c.scale(3, 3); c.fillStyle = RES_COLOR[res]; c.fill(new Path2D(resPath[res])); c.restore(); }
+function dockTexture(res: Res | null) {
+  return texture('d' + getWorld() + res, 256, 128, (c) => {
+    pill(c, 6, 14, 244, 100, '#2c2742');
+    if (res) { c.fillStyle = look(res).color; c.beginPath(); c.arc(58, 64, 44, 0, 7); c.fill(); icon(c, res, 58, 64, 58); }
+    c.fillStyle = '#fff'; c.font = `600 74px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(res ? '2:1' : '3:1', res ? 168 : 128, 68);
+  });
+}
+function gainTexture(res: Res, n: number, color: string) {
+  return texture(`g${getWorld()}${res}${n}${color}`, 256, 128, (c) => {
+    pill(c, 6, 8, 244, 112, color); pill(c, 16, 18, 224, 92, '#fff8e8');
+    c.fillStyle = '#2c2742'; c.font = `700 72px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('+' + n, 88, 68);
+    icon(c, res, 180, 64, 70, look(res).color);
+  });
+}
+function nameTexture(name: string, color: string) {
+  return texture(`t${name}${color}`, 512, 128, (c) => {
+    c.font = `600 66px ${FONT}`;
+    const w = Math.min(500, c.measureText(name).width + 70);
+    pill(c, 256 - w / 2, 10, w, 108, color); pill(c, 256 - w / 2 + 8, 18, w - 16, 92, '#fff8e8');
+    c.fillStyle = '#2c2742'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(name, 256, 68, 440);
   });
 }

@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { RES, type Action, type Bag, type Card, type Res, type View } from '../game/types';
+import { RES, type LogEntry, type Action, type Bag, type Card, type Res, type View } from '../game/types';
 import { bag, BREATH_COST, canAct, COST, has, legalFari, legalOsservatori, legalPonti, LIMIT, rate, stormVictims, total } from '../game/engine';
-import { BoardScene, type Pick } from '../view/scene';
+import { BoardScene, type Pick, type Place } from '../view/scene';
 import type { Table } from './App';
 import type { Shared } from './Room';
 import type { Prefs } from './prefs';
-import { CARD_INFO, COLORS, logText, OBJ_INFO, RES_NAME } from './text';
-import { Icon, ResIcon, type IconName } from './icons';
+import { CARD_INFO, COLORS, logText, OBJ_INFO } from './text';
+import { Cost, Icon, ResIcon, type IconName } from './icons';
+import { bagText, landName, resName } from './skin';
+import { hideTip, showTipAt, Tip } from './tip';
+import { Chat, Log } from './Chat';
+import { pips } from '../game/board';
 import { SettingsSheet } from './Settings';
 import { play } from './sound';
 
 type Build = 'ponte' | 'faro' | 'osservatorio';
 type Sheet = 'impostazioni' | 'scambio' | 'carte' | 'soffio' | 'aiuto' | 'levante' | null;
 const BUILD_NAME: Record<Build, string> = { ponte: 'Ponte', faro: 'Faro', osservatorio: 'Osservatorio' };
+const BUILD_TEXT: Record<Build, string> = {
+  ponte: 'Collega due pietre. Serve ad arrivare dove vuoi costruire un nuovo faro.',
+  faro: 'Vale 1 punto e raccoglie 1 risorsa da ogni isola che tocca. Va in fondo a un tuo ponte.',
+  osservatorio: 'Prende il posto di un tuo faro: vale 2 punti e raccoglie il doppio.',
+};
 
 export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const { table, session, prefs, lobby } = p, { view: v, board } = table, me = v.me, mine = v.players[v.you];
@@ -21,7 +30,11 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
   const [mode, setMode] = useState<Build | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [stormHex, setStormHex] = useState(-1);
-  const [side, setSide] = useState(false);
+  const [side, setSide] = useState<'chat' | 'registro' | null>(null);
+  const [seen, setSeen] = useState(p.chat.length);
+  const [splash, setSplash] = useState(0);
+  const [gain, setGain] = useState<{ id: number; bag: Partial<Bag> } | null>(null);
+  const wide = useWide();
   const act = (a: Action) => session.send({ t: 'act', a });
   const active = !!mine && canAct(v, mine), myTurn = v.current === v.you;
   const setup = v.phase === 'setup' && myTurn, storming = v.phase === 'storm' && myTurn;
@@ -34,6 +47,35 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
     return () => { s.dispose(); scene.current = null; };
   }, [board, prefs.quality, prefs.calm]);
   useEffect(() => scene.current?.update(v), [v]);
+
+  const describe = (q: Place) => {
+    if (q.kind === 'd') {
+      const r = board.docks[q.id].res;
+      return { title: 'Scalo', text: `Con un faro su una delle due pietre collegate cambi ${r ? bagText({ [r]: 2 }) : '3 risorse uguali'} con 1 risorsa a scelta.` };
+    }
+    if (q.kind === 'v') {
+      const o = v.players[v.owner[q.id]];
+      return { title: `${v.level[q.id] === 2 ? 'Osservatorio' : 'Faro'} di ${o.id === v.you ? 'te' : o.name}`, text: `Vale ${v.level[q.id]} ${v.level[q.id] === 2 ? 'punti' : 'punto'} e raccoglie ${v.level[q.id]} per ogni isola che tocca.` };
+    }
+    const h = board.hexes[q.id], hit = q.id === v.storm ? 'La tempesta è qui: non produce.' : undefined;
+    if (h.terrain === 'vortice') return { title: landName(h.terrain), text: 'Non produce nulla.', note: hit };
+    const who = [...new Set(h.v.map((x) => v.owner[x]).filter((o) => o >= 0))].map((o) => (o === v.you ? 'tu' : v.players[o].name));
+    return { title: `${landName(h.terrain)}, numero ${h.num}`, text: `Dà ${resName(h.terrain).toLowerCase()} quando i dadi fanno ${h.num} (${pips(h.num)} volte su 36). ${who.length ? 'Ne riceve: ' + who.join(', ') + '.' : 'Nessuno ha un faro qui.'}`, note: hit };
+  };
+  const hover = useRef({ key: '', timer: undefined as ReturnType<typeof setTimeout> | undefined });
+  useEffect(() => {
+    const s = scene.current;
+    if (!s) return;
+    s.onHover = (q, x, y, touch) => {
+      const key = q ? q.kind + q.id : '';
+      if (key === hover.current.key && !touch) return;
+      hover.current.key = key; clearTimeout(hover.current.timer); hideTip();
+      if (!q) return;
+      const open = () => showTipAt(x, y - 14, describe(q));
+      if (touch) { open(); hover.current.timer = setTimeout(hideTip, 4000); } else hover.current.timer = setTimeout(open, 450);
+    };
+  }, [v, board, prefs.quality, prefs.calm]);
+  const showPlace = (e: LogEntry) => { if (e.at) { const q = v.players[e.p!]; scene.current?.ping(e.at, COLORS[q.color].hex, q.name); } };
 
   const picks = useMemo<Pick>(() => {
     if (setup) return v.setupVertex < 0 ? { kind: 'v', ids: legalFari(board, v, v.you, true) } : { kind: 'e', ids: legalPonti(board, v, v.you, v.setupVertex) };
@@ -65,16 +107,22 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
     const fresh = v.log.filter((e) => e.id > heard.current);
     heard.current = Math.max(heard.current, v.log.at(-1)?.id ?? 0);
     for (const e of fresh) {
-      if (e.k === 'dadi') { play('dadi'); scene.current?.pulse(e.dice![0] + e.dice![1], v.storm); }
-      else if (e.k === 'produce' && e.p === v.you) play('risorse');
+      if (e.k === 'dadi') { play('dadi'); const n = e.dice![0] + e.dice![1]; scene.current?.pulse(n, v.storm); scene.current?.harvest(n, v); }
+      else if (e.k === 'produce' && e.p === v.you) { play('risorse'); setGain({ id: e.id, bag: e.bag! }); }
       else if (e.k === 'faro' || e.k === 'ponte' || e.k === 'osservatorio') play('costruisci');
       else if (e.k === 'tempesta') play('tempesta');
-      else if (e.k === 'scambio') play('scambio');
+      if (e.at && e.p !== v.you) showPlace(e);
+      if (e.k === 'scambio') play('scambio');
       else if (e.k === 'vince') play('vince');
     }
   }, [v]);
   const mustMove = v.phase !== 'over' && (v.phase === 'discard' ? !!mine?.mustDiscard : v.phase === 'main' && v.simultaneous ? active : myTurn);
-  useEffect(() => { if (mustMove) play('turno'); }, [mustMove]);
+  useEffect(() => { if (mustMove) { play('turno'); setSplash((n) => n + 1); } }, [mustMove]);
+  useEffect(() => { if (!splash) return; const t = setTimeout(() => setSplash(0), 1500); return () => clearTimeout(t); }, [splash]);
+  useEffect(() => { if (!gain) return; const t = setTimeout(() => setGain(null), 3200); return () => clearTimeout(t); }, [gain]);
+  const chatOpen = wide || side === 'chat';
+  useEffect(() => { if (chatOpen) setSeen(p.chat.length); }, [chatOpen, p.chat.length]);
+  const unread = chatOpen ? 0 : Math.max(0, p.chat.length - seen);
 
   const status = v.phase === 'setup' ? (setup ? (v.setupVertex < 0 ? 'Scegli dove posare un faro' : 'Ora scegli il ponte') : `${v.players[v.current].name} sta posando il faro`)
     : v.phase === 'roll' ? (myTurn ? 'Tocca a te tirare i dadi' : `${v.players[v.current].name} tira i dadi`)
@@ -90,6 +138,28 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
     return mine.ossLeft > 0 && has(me.hand, COST.osservatorio) && legalOsservatori(v, v.you).length > 0;
   };
 
+  const lack = (c: Partial<Bag>) => (me ? bagText(Object.fromEntries(RES.map((r) => [r, Math.max(0, (c[r] ?? 0) - me.hand[r])]))) : '');
+  const notNow = !active ? (v.phase === 'main' ? (v.simultaneous ? 'Ti sei dichiarato pronto.' : 'Aspetta il tuo turno.') : 'Si può dopo il tiro dei dadi.') : '';
+  /** Perché un pulsante è spento, detto con parole semplici. */
+  const why = (b: Build): string | undefined => {
+    if (notNow) return notNow;
+    if (canBuild(b)) return undefined;
+    if (!mine) return undefined;
+    if ((b === 'ponte' ? mine.bridgesLeft : b === 'faro' ? mine.farosLeft : mine.ossLeft) < 1) return 'Hai finito questi pezzi.';
+    const l = b === 'ponte' && me?.freeBridges ? '' : lack(COST[b]);
+    return l ? `Ti manca: ${l}.` : b === 'faro' ? 'Nessun punto libero: allunga prima i tuoi ponti.' : b === 'ponte' ? 'Non c’è spazio accanto ai tuoi ponti.' : 'Ti serve un faro da ampliare.';
+  };
+  const ready = (['ponte', 'faro', 'osservatorio'] as Build[]).filter(canBuild);
+  const hint = v.phase === 'setup' ? (setup ? (v.setupVertex < 0 ? 'Tocca un cerchio bianco: riceverai risorse dalle isole vicine' : 'Tocca una delle strisce bianche accanto al faro') : 'Tra poco tocca a te')
+    : v.phase === 'roll' ? 'Le isole con il numero uscito danno risorse a chi ha un faro accanto'
+      : v.phase === 'storm' ? (myTurn ? 'L’isola scelta non produce e prendi una risorsa a un vicino' : 'L’isola colpita smetterà di produrre')
+        : v.phase !== 'main' ? ''
+          : !active ? (v.simultaneous ? 'Il giro finisce quando tutti sono pronti' : 'Intanto puoi rispondere alle offerte di scambio')
+            : mode ? `Tocca un punto evidenziato per il tuo ${BUILD_NAME[mode].toLowerCase()} (${picks?.ids.length ?? 0} possibili)`
+              : ready.length ? `Puoi costruire: ${ready.map((b) => BUILD_NAME[b].toLowerCase()).join(', ')}` : 'Niente da costruire: prova uno scambio o passa';
+  const now = v.phase !== 'over' && !(v.simultaneous && v.phase === 'main') ? COLORS[v.players[v.current].color].hex : '#fff8e8';
+  const news = v.log.filter((e) => e.k !== 'produce' || e.p === v.you).slice(-2);
+
   return (
     <div class="gioco">
       <div class="mappa"><canvas ref={canvas} aria-label="Mappa dell’arcipelago" /></div>
@@ -102,61 +172,78 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
             <li key={q.id} class={(turn ? 'tocca ' : '') + (q.id === v.you ? 'io ' : '') + (seat && !seat.online ? 'assente' : '')} style={{ '--c': c.hex, '--i': c.ink }}>
               <span class="punti" title="Punti">{q.id === v.you && me ? me.points : q.points}</span>
               <span class="nome">{q.name}</span>
-              <span class="conti" title="Risorse, carte Vento e soffi">
-                <span class="mazzetto">{q.handCount}</span><span class="mazzetto vento">{q.cardCount}</span><span class="soffi">{q.breath}</span>
-              </span>
+              <Tip class="conti" title={q.name} text={`${q.handCount} risorse in mano, ${q.cardCount} carte Vento, ${q.breath} soffi. ${q.id === v.you && me ? me.points : q.points} punti su ${v.settings.target}.`} note={seat && !seat.online ? 'Non è collegato: gioca un bot.' : undefined}>
+                <span class="mazzetto"><Icon n="mano" size={13} />{q.handCount}</span><span class="mazzetto vento"><Icon n="vento" size={13} />{q.cardCount}</span>
+              </Tip>
             </li>
           );
         })}
       </ol>
 
-      <div class="stato">
+      <div class="stato" style={{ '--c': now }}>
         <Dice d={v.dice} />
-        <p role="status">{status}</p>
+        <div><p role="status">{status}</p>{hint && <small>{hint}</small>}</div>
         <Clock endsAt={v.phase === 'over' ? null : table.endsAt} />
       </div>
 
-      {v.objectives.length > 0 && (
-        <ul class="obiettivi" aria-label="Obiettivi, 2 punti ciascuno">
-          {v.objectives.map((o) => {
-            const h = o.holder >= 0 ? v.players[o.holder] : null;
-            return <li key={o.id} title={OBJ_INFO[o.id].text} style={h ? { '--c': COLORS[h.color].hex } : {}} class={h ? 'preso' : ''}><b>{OBJ_INFO[o.id].name}</b><span>{h ? `${h.id === v.you ? 'Tuo' : h.name}, ${o.value}` : OBJ_INFO[o.id].text}</span></li>;
-          })}
-        </ul>
-      )}
-
       <nav class="strumenti">
-        <Tool n="impostazioni" label="Impostazioni" onClick={() => setSheet('impostazioni')} />
-        <Tool n="chat" label="Registro e chat" onClick={() => setSide(!side)} />
-        <Tool n="centra" label="Centra la mappa" onClick={() => scene.current?.fit()} />
-        <Tool n="aiuto" label="Regole" onClick={() => setSheet('aiuto')} />
+        {!wide && <><Tool n="chat" label="Chat" text="Scrivi agli altri giocatori." badge={unread} onClick={() => setSide(side === 'chat' ? null : 'chat')} />
+          <Tool n="registro" label="Cosa succede" text="Tutte le mosse. Toccane una per vederla sulla mappa." onClick={() => setSide(side === 'registro' ? null : 'registro')} /></>}
+        <Tool n={prefs.music ? 'musica' : 'muto'} label={prefs.music ? 'Spegni la musica' : 'Accendi la musica'} text="Il volume si regola nelle Impostazioni." onClick={() => p.setPrefs({ ...prefs, music: prefs.music ? 0 : 0.5 })} />
+        <Tool n="centra" label="Centra la mappa" text="Torna a vedere tutte le isole." onClick={() => scene.current?.fit()} />
+        <Tool n="aiuto" label="Regole" text="Come si gioca, costi e obiettivi." onClick={() => setSheet('aiuto')} />
+        <Tool n="impostazioni" label="Impostazioni" text="Turni, tempo, grafica, musica e uscita." onClick={() => setSheet('impostazioni')} />
       </nav>
 
-      {side && <Side {...p} v={v} onClose={() => setSide(false)} />}
+      {wide ? (
+        <aside class="colonna">
+          {v.objectives.length > 0 && (
+            <ul class="obiettivi" aria-label="Obiettivi, 2 punti ciascuno">
+              {v.objectives.map((o) => {
+                const h = o.holder >= 0 ? v.players[o.holder] : null;
+                return <li key={o.id} style={h ? { '--c': COLORS[h.color].hex } : {}} class={h ? 'preso' : ''}><Tip title={`${OBJ_INFO[o.id].name}, 2 punti`} text={OBJ_INFO[o.id].text + '.'} note={h ? `Ora è di ${h.id === v.you ? 'te' : h.name}: per prenderlo bisogna superare ${o.value}.` : 'Ancora libero.'}><b>{OBJ_INFO[o.id].name}</b><span>{h ? `${h.id === v.you ? 'Tuo' : h.name}, ${o.value}` : '+2 punti'}</span></Tip></li>;
+              })}
+            </ul>
+          )}
+          <Log v={v} onShow={showPlace} />
+          <Chat chat={p.chat} session={session} />
+        </aside>
+      ) : <ul class="notizie" aria-hidden="true">{news.map((e) => <li key={e.id}>{e.p !== undefined && <i class="pedina" style={{ background: COLORS[v.players[e.p].color].hex }} />}{logText(e, v)}</li>)}</ul>}
+      {side && !wide && <aside class="fianco"><button class="icona" aria-label="Chiudi" onClick={() => setSide(null)}><Icon n="chiudi" size={18} /></button>{side === 'chat' ? <Chat chat={p.chat} session={session} /> : <Log v={v} onShow={(e) => { setSide(null); showPlace(e); }} />}</aside>}
+      {splash > 0 && <div class="tocca-a-te" key={splash} aria-hidden="true">{v.phase === 'discard' ? 'Scarta!' : v.simultaneous && v.phase === 'main' ? 'Tutti insieme!' : 'Tocca a te!'}</div>}
+
       <Trades v={v} act={act} active={active} />
       {p.net.s !== 'online' && !session.host && <p class="linea">{p.net.text ?? 'Mi ricollego…'}</p>}
 
       {me && mine && (
         <div class="plancia" style={{ '--c': COLORS[mine.color].hex }}>
           <div class="mano" aria-label="Le tue risorse">
-            {RES.map((r) => <div key={r} class={'risorsa' + (me.hand[r] ? '' : ' vuota')} title={RES_NAME[r]}><ResIcon r={r} size={26} /><b key={me.hand[r]}>{me.hand[r]}</b><span>{RES_NAME[r]}</span></div>)}
+            {RES.map((r) => <div key={r} class={'risorsa' + (me.hand[r] ? '' : ' vuota')} ><Tip title={resName(r)} text={`Arriva da: ${landName(r).toLowerCase()}. Serve per: ${(['ponte', 'faro', 'osservatorio', 'vento'] as const).filter((k) => r in COST[k]).map((k) => (k === 'vento' ? 'carta Vento' : BUILD_NAME[k].toLowerCase())).join(', ')}.`}><ResIcon r={r} size={28} /><b key={me.hand[r]}>{me.hand[r]}</b><span>{resName(r)}</span></Tip>{gain?.bag[r] ? <em key={gain.id}>+{gain.bag[r]}</em> : null}</div>)}
           </div>
           <div class="comandi">
             {(['ponte', 'faro', 'osservatorio'] as Build[]).map((b) => (
-              <button key={b} class={'costruisci' + (mode === b ? ' scelto' : '')} disabled={!canBuild(b)} aria-pressed={mode === b} onClick={() => setMode(mode === b ? null : b)}>
-                <Icon n={b} /><span>{BUILD_NAME[b]}</span><Cost c={b === 'ponte' && me.freeBridges ? {} : COST[b]} />
-              </button>
+              <Tip key={b} title={BUILD_NAME[b]} text={BUILD_TEXT[b]} cost={COST[b]} note={why(b)}>
+                <button class={'costruisci' + (mode === b ? ' scelto' : canBuild(b) ? ' pronto' : '')} disabled={!canBuild(b)} aria-pressed={mode === b} onClick={() => setMode(mode === b ? null : b)}>
+                  <Icon n={b} /><span>{BUILD_NAME[b]}</span><Cost c={b === 'ponte' && me.freeBridges ? {} : COST[b]} />
+                </button>
+              </Tip>
             ))}
-            <button class="costruisci" onClick={() => setSheet('carte')}>
-              <Icon n="vento" /><span>Vento {me.cards.length + me.fresh.length > 0 && `(${me.cards.length + me.fresh.length})`}</span><Cost c={COST.vento} />
-            </button>
-            <button class="costruisci" disabled={!active} onClick={() => setSheet('scambio')}><Icon n="scambio" /><span>Scambia</span></button>
-            <button class="costruisci" disabled={!active || mine.breath < BREATH_COST} onClick={() => setSheet('soffio')} title="Quando non produci nulla ricevi un soffio">
-              <span class="pallini">{Array.from({ length: BREATH_COST }, (_, i) => <i key={i} class={i < mine.breath ? 'pieno' : ''} />)}</span><span>Soffi {mine.breath}</span>
-            </button>
-            {v.phase === 'roll' && myTurn ? <button class="primario grande" onClick={() => act({ t: 'roll' })}>Tira i dadi</button>
-              : v.phase === 'main' && v.simultaneous && !active ? <button class="grande" onClick={() => act({ t: 'unready' })}>Aspetta, non ho finito</button>
-                : <button class="primario grande" disabled={!active} onClick={() => act({ t: 'end' })}>{v.simultaneous ? 'Sono pronto' : 'Fine turno'}</button>}
+            <Tip title="Carte Vento" text="Effetti speciali: ponti gratis, risorse, tempesta o un punto segreto. Apri per comprarle e giocarle." cost={COST.vento}>
+              <button class="costruisci" onClick={() => setSheet('carte')}>
+                <Icon n="vento" /><span>Vento {me.cards.length + me.fresh.length > 0 && `(${me.cards.length + me.fresh.length})`}</span><Cost c={COST.vento} />
+              </button>
+            </Tip>
+            <Tip title="Scambia" text="Proponi uno scambio agli altri, oppure cambia le risorse al deposito." note={notNow || undefined}>
+              <button class="costruisci" disabled={!active} onClick={() => setSheet('scambio')}><Icon n="scambio" /><span>Scambia</span></button>
+            </Tip>
+            <Tip title="Soffi" text="Ne ricevi uno quando un tiro non ti dà nulla. Con 3 soffi prendi una risorsa a scelta." note={notNow || (mine.breath < BREATH_COST ? `Ne hai ${mine.breath}, te ne mancano ${BREATH_COST - mine.breath}.` : undefined)}>
+              <button class="costruisci" disabled={!active || mine.breath < BREATH_COST} onClick={() => setSheet('soffio')}>
+                <span class="pallini">{Array.from({ length: BREATH_COST }, (_, i) => <i key={i} class={i < mine.breath ? 'pieno' : ''} />)}</span><span>Soffi {mine.breath}</span>
+              </button>
+            </Tip>
+            {v.phase === 'roll' && myTurn ? <Tip class="ultimo" title="Tira i dadi" text="Le isole con il numero uscito producono. Con un 7 arriva la tempesta."><button class="primario grande invita" onClick={() => act({ t: 'roll' })}>Tira i dadi</button></Tip>
+              : v.phase === 'main' && v.simultaneous && !active ? <Tip class="ultimo" title="Non ho finito" text="Torna a costruire e scambiare in questo giro."><button class="grande" onClick={() => act({ t: 'unready' })}>Non ho finito</button></Tip>
+                : <Tip class="ultimo" title={v.simultaneous ? 'Sono pronto' : 'Fine turno'} text={v.simultaneous ? 'Il giro si chiude quando tutti sono pronti.' : 'Passa i dadi al giocatore dopo di te.'} note={notNow || undefined}><button class="primario grande" disabled={!active} onClick={() => act({ t: 'end' })}>{v.simultaneous ? 'Sono pronto' : 'Fine turno'}</button></Tip>}
           </div>
         </div>
       )}
@@ -164,11 +251,11 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
       {sheet === 'impostazioni' && <SettingsSheet settings={v.nextSettings ?? lobby.settings} isHost={!!session.host} onSettings={(s) => session.host?.setSettings(s)} prefs={prefs} setPrefs={p.setPrefs} onLeave={p.leave} onClose={() => setSheet(null)} />}
       {sheet === 'aiuto' && <Help v={v} onClose={() => setSheet(null)} />}
       {sheet === 'scambio' && me && <TradeSheet v={v} hand={me.hand} rates={bag(Object.fromEntries(RES.map((r) => [r, rate(board, v, v.you, r)])))} act={act} onClose={() => setSheet(null)} />}
-      {sheet === 'soffio' && <Modal title="Usa 3 soffi" onClose={() => setSheet(null)}><p>Scegli la risorsa da prendere.</p><div class="riga">{RES.map((r) => <button key={r} disabled={!v.bank[r]} onClick={() => { act({ t: 'breath', res: r }); setSheet(null); }}><ResIcon r={r} />{RES_NAME[r]}</button>)}</div></Modal>}
+      {sheet === 'soffio' && <Modal title="Usa 3 soffi" onClose={() => setSheet(null)}><p>Scegli la risorsa da prendere.</p><div class="riga">{RES.map((r) => <button key={r} disabled={!v.bank[r]} onClick={() => { act({ t: 'breath', res: r }); setSheet(null); }}><ResIcon r={r} />{resName(r)}</button>)}</div></Modal>}
       {sheet === 'levante' && <Levante v={v} onClose={() => setSheet(null)} act={act} />}
       {sheet === 'carte' && me && (
         <Modal title="Carte Vento" onClose={() => setSheet(null)}>
-          {me.cards.length + me.fresh.length === 0 && <p>Non hai ancora carte. Comprane una per 1 cristallo e 1 miele.</p>}
+          {me.cards.length + me.fresh.length === 0 && <p>Non hai ancora carte. Una costa {bagText(COST.vento)}.</p>}
           <ul class="carte">
             {[...me.cards.map((c) => [c, false] as const), ...me.fresh.map((c) => [c, true] as const)].map(([c, fresh], i) => (
               <li key={i}><Icon n="vento" size={28} /><b>{CARD_INFO[c].name}</b><p>{CARD_INFO[c].text}</p>
@@ -197,8 +284,14 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
   );
 }
 
-const Tool = (p: { n: IconName; label: string; onClick: () => void }) => <button class="icona" aria-label={p.label} title={p.label} onClick={p.onClick}><Icon n={p.n} /></button>;
-const Cost = ({ c }: { c: Partial<Bag> }) => <span class="costo">{RES.flatMap((r) => Array.from({ length: c[r] ?? 0 }, (_, i) => <ResIcon key={r + i} r={r} size={14} />))}</span>;
+const Tool = (p: { n: IconName; label: string; text: string; badge?: number; onClick: () => void }) => (
+  <Tip title={p.label} text={p.text}><button class="icona" aria-label={p.label} onClick={p.onClick}><Icon n={p.n} />{p.badge ? <i class="nuovi">{p.badge}</i> : null}</button></Tip>
+);
+function useWide() {
+  const q = useMemo(() => matchMedia('(min-width: 1280px)'), []), [w, set] = useState(q.matches);
+  useEffect(() => { const f = () => set(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, [q]);
+  return w;
+}
 
 function Modal(p: { title: string; onClose?: () => void; children: ComponentChildren }) {
   return (
@@ -228,8 +321,8 @@ function Clock({ endsAt }: { endsAt: number | null }) {
 function Stepper({ value, max, r, onChange }: { value: number; max: number; r: Res; onChange: (n: number) => void }) {
   return (
     <div class="passi"><ResIcon r={r} size={24} />
-      <button type="button" aria-label={`Meno ${RES_NAME[r]}`} disabled={value <= 0} onClick={() => onChange(value - 1)}>−</button><b>{value}</b>
-      <button type="button" aria-label={`Più ${RES_NAME[r]}`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+      <button type="button" aria-label={`Meno ${resName(r)}`} disabled={value <= 0} onClick={() => onChange(value - 1)}>−</button><b>{value}</b>
+      <button type="button" aria-label={`Più ${resName(r)}`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
     </div>
   );
 }
@@ -267,7 +360,7 @@ function TradeSheet({ v, hand, rates, act, onClose }: { v: View; hand: Bag; rate
         <div><h3>Dai</h3>{RES.map((r) => <Stepper key={r} r={r} value={give[r]} max={get[r] ? 0 : hand[r]} onChange={(x) => setGive({ ...give, [r]: x })} />)}</div>
         <div><h3>Ricevi</h3>{RES.map((r) => <Stepper key={r} r={r} value={get[r]} max={give[r] ? 0 : 9} onChange={(x) => setGet({ ...get, [r]: x })} />)}</div>
       </div>
-      <p class="nota">Con il deposito dai: {RES.map((r) => `${rates[r]} ${RES_NAME[r].toLowerCase()}`).join(', ')} per 1 risorsa a scelta.</p>
+      <p class="nota">Con il deposito dai: {RES.map((r) => `${bagText({ [r]: rates[r] })}`).join(', ')} per 1 risorsa a scelta.</p>
       <div class="riga">
         <button class="primario" disabled={!ok} onClick={() => { act({ t: 'offer', give, get }); onClose(); }}>Proponi a tutti</button>
         <button disabled={!bank} onClick={() => { act({ t: 'bank', give: g[0], get: w[0] }); onClose(); }}>Cambia al deposito</button>
@@ -297,20 +390,6 @@ function Trades({ v, act, active }: { v: View; act: (a: Action) => void; active:
         );
       })}
     </ul>
-  );
-}
-
-function Side({ v, chat, session, onClose }: Shared & { v: View; onClose: () => void }) {
-  const [text, setText] = useState(''), end = useRef<HTMLLIElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [v.log.at(-1)?.id, chat.length]);
-  return (
-    <aside class="fianco">
-      <header><h2>Registro</h2><button class="icona" aria-label="Chiudi" onClick={onClose}><Icon n="chiudi" size={18} /></button></header>
-      <ul>{v.log.map((e) => <li key={e.id}>{e.p !== undefined && <i class="pedina" style={{ background: COLORS[v.players[e.p].color].hex }} />}{logText(e, v)}</li>)}</ul>
-      <h2>Chat</h2>
-      <ul>{chat.map((c) => <li key={c.id}><i class="pedina" style={{ background: COLORS[c.color].hex }} /><span><b>{c.from}</b> {c.text}</span></li>)}<li ref={end} /></ul>
-      <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) session.send({ t: 'chat', text }); setText(''); }}><input value={text} maxLength={200} placeholder="Scrivi a tutti" aria-label="Messaggio" onInput={(e) => setText(e.currentTarget.value)} /><button>Invia</button></form>
-    </aside>
   );
 }
 

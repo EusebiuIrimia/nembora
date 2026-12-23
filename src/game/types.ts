@@ -16,7 +16,10 @@ export const OBJECTIVES = ['rotta', 'esploratore', 'venti', 'scali', 'costa', 'a
 export type Objective = (typeof OBJECTIVES)[number];
 
 export type TurnMode = 'classici' | 'simultanei' | 'auto';
+/** Ambientazione: cambia risorse, grafica e obiettivi, non i costi. */
+export type World = 'nembora' | 'classica';
 export interface Settings {
+  world: World;
   turnMode: TurnMode;
   /** Secondi per turno; 0 = nessun limite. */
   timer: number;
@@ -26,6 +29,7 @@ export interface Settings {
   botLevel: 'tranquillo' | 'esperto';
 }
 export const DEFAULT_SETTINGS: Settings = {
+  world: 'nembora',
   turnMode: 'auto', timer: 90, target: 10, handLimit: 8, objectives: 3, botLevel: 'esperto',
 };
 
@@ -40,6 +44,8 @@ export type Phase = 'setup' | 'roll' | 'discard' | 'storm' | 'main' | 'over';
 export interface LogEntry {
   id: number; k: string; p?: number; to?: number; n?: number; dice?: [number, number];
   bag?: Partial<Bag>; res?: Res; card?: Card; obj?: Objective;
+  /** Dove è successo: vertice, lato o isola. */
+  at?: { kind: 'v' | 'e' | 'h'; id: number };
   /** Se presente, i dettagli `res` e `card` li vedono solo questi giocatori. */
   only?: number[];
 }

@@ -37,12 +37,16 @@ export function newGame(opts: { players: { name: string; color: number; bot: boo
     storm: board.hexes.findIndex((h) => h.terrain === 'vortice'), stormReturn: 'main',
     owner: board.vertices.map(() => -1), level: board.vertices.map(() => 0), bridges: board.edges.map(() => -1),
     bank: bag(Object.fromEntries(RES.map((r) => [r, stock]))), deck, dice: null,
-    objectives: shuffle(s, [...OBJECTIVES]).slice(0, opts.settings.objectives).map((id) => ({ id, holder: -1, value: 0 })),
+    objectives: pickObjectives(s, opts.settings).map((id) => ({ id, holder: -1, value: 0 })),
     trades: [], nextId: 1, log: [], winner: -1, rng: s.rng,
   };
   g.simultaneous = isSimultaneous(g);
   return g;
 }
+
+/** Modalità classica: tre obiettivi sempre uguali. Nembora: ogni partita ne pesca di diversi. */
+const pickObjectives = (s: { rng: number }, x: Settings): Objective[] =>
+  x.world === 'classica' ? ['rotta', 'costa', 'astronomo'] : shuffle(s, [...OBJECTIVES]).slice(0, x.objectives);
 
 const isSimultaneous = (g: Game) =>
   g.settings.turnMode === 'simultanei' || (g.settings.turnMode === 'auto' && g.players.length > 6);
@@ -231,7 +235,7 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
     if (!legalFari(g.board, g, p.id, setup).includes(a.v)) fail('Qui non puoi costruire un faro.');
     if (!setup) { left('faro'); pay(g, p, COST.faro); }
     g.owner[a.v] = p.id; g.level[a.v] = 1;
-    log(g, { k: 'faro', p: p.id });
+    log(g, { k: 'faro', p: p.id, at: { kind: 'v', id: a.v } });
     if (setup) {
       g.setupVertex = a.v;
       if (g.setupStep >= g.players.length) {
@@ -245,7 +249,7 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
     if (!legalPonti(g.board, g, p.id, setup ? g.setupVertex : -1).includes(a.e)) fail('Qui non puoi costruire un ponte.');
     if (!setup) { left('ponte'); if (p.freeBridges > 0) p.freeBridges--; else pay(g, p, COST.ponte); }
     g.bridges[a.e] = p.id;
-    log(g, { k: 'ponte', p: p.id });
+    log(g, { k: 'ponte', p: p.id, at: { kind: 'e', id: a.e } });
     if (setup) {
       g.setupVertex = -1; g.setupStep++;
       if (g.setupStep === 2 * g.players.length) { g.current = g.players.length - 1; nextTurn(g); }
@@ -256,7 +260,7 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
     if (!legalOsservatori(g, p.id).includes(a.v)) fail('Serve un tuo faro da ampliare.');
     left('osservatorio'); pay(g, p, COST.osservatorio);
     g.level[a.v] = 2;
-    log(g, { k: 'osservatorio', p: p.id });
+    log(g, { k: 'osservatorio', p: p.id, at: { kind: 'v', id: a.v } });
   }
 }
 
@@ -384,7 +388,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
 function moveStorm(g: Game, p: Player, hex: number, victim: number) {
   g.storm = hex;
   const possible = stormVictims(g.board, g, hex, p.id).filter((v) => total(g.players[v].hand) > 0);
-  log(g, { k: 'tempesta', p: p.id });
+  log(g, { k: 'tempesta', p: p.id, at: { kind: 'h', id: hex } });
   if (!possible.length) return;
   const q = g.players[possible.includes(victim) ? victim : fail('Scegli a chi prendere una risorsa.')];
   let i = Math.floor(rand(g) * total(q.hand));

@@ -21,6 +21,7 @@ export class Host {
   /** order[i] = id del posto che gioca come giocatore i. */
   order: string[] = [];
   private deadline = 0;
+  private chat: Extract<ToClient, { t: 'chat' }>[] = [];
   private turnKey = '';
   private offerAt = new Map<number, number>();
   private botAt = 0;
@@ -28,7 +29,7 @@ export class Host {
 
   constructor(readonly code: string, private onSave: (s: Saved) => void, saved?: Saved) {
     if (saved) {
-      this.settings = saved.settings; this.game = saved.game; this.gameId = saved.gameId; this.order = saved.order;
+      this.settings = { ...DEFAULT_SETTINGS, ...saved.settings }; this.game = saved.game; this.gameId = saved.gameId; this.order = saved.order;
       this.seats = saved.seats.map((s) => ({ ...s, online: s.bot, link: null, seen: Date.now(), sentBoard: -1 }));
     }
     resetBotMemory();
@@ -52,6 +53,7 @@ export class Host {
     }
     s.link = link; s.online = true; s.seen = Date.now(); s.sentBoard = -1;
     this.broadcast();
+    for (const c of this.chat) link.send(c);
     return s.id;
   }
   left(id: string, link: Link) {
@@ -79,7 +81,7 @@ export class Host {
 
   setSettings(s: Settings) {
     this.settings = s;
-    if (this.playing) this.game = { ...this.game!, nextSettings: { ...s, objectives: this.game!.settings.objectives } };
+    if (this.playing) this.game = { ...this.game!, nextSettings: { ...s, objectives: this.game!.settings.objectives, world: this.game!.settings.world } };
     this.broadcast();
   }
   start() {
@@ -113,7 +115,10 @@ export class Host {
       this.broadcast();
     } else if (m.t === 'chat') {
       const text = String(m.text ?? '').trim().slice(0, 200);
-      if (text) for (const x of this.seats) x.link?.send({ t: 'chat', from: s.name, color: s.color, text });
+      if (!text) return;
+      const line = { t: 'chat' as const, id: Date.now() + Math.random(), from: s.name, color: s.color, text };
+      this.chat = [...this.chat.slice(-49), line];
+      for (const x of this.seats) x.link?.send(line);
     } else if (m.t === 'act' && this.game) {
       const p = this.order.indexOf(id);
       if (p < 0) return;
