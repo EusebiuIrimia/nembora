@@ -27,7 +27,7 @@ const open = async (size, touch = false) => {
   return p;
 };
 const ok = (c, m) => { console.log(c ? 'ok  ' : 'NO  ', m); if (!c) process.exitCode = 1; };
-const shot = (p, n) => p.screenshot({ path: `.shots/${bots}bot-${n}.png`, timeout: 90000 });
+const shot = (p, n) => p.screenshot({ path: `.shots/${bots}bot${process.env.SEA ? '-mare' : ''}-${n}.png`, timeout: 90000 });
 
 try {
   const host = await open({ width: 1360, height: 800 });
@@ -45,6 +45,8 @@ try {
   for (let i = 0; i < bots; i++) await host.click('text=Aggiungi un bot');
   await host.click('label:has-text("Libero")');
   if (process.env.WORLD === 'classica') await host.click('label:has-text("Classica")');
+  if (process.env.MAP) await host.click(`.mappe label:has-text("${process.env.MAP}")`);
+  if (process.env.SEA) await host.click('fieldset:has-text("Espansione") label:has-text("Con")');
   await guest.fill('.chat input', 'Ciao a tutti'); await guest.click('.chat form button');
   await host.waitForSelector('.chat li >> text=Ciao a tutti', { timeout: 10000 });
   ok(true, 'la chat arriva all’altro giocatore');
@@ -85,6 +87,9 @@ try {
   ok(await run(async () => !/faro|ponte/.test(await phase(host)), 120000), 'piazzamento iniziale con clic sulla mappa');
   await shot(host, '3-partita'); await shot(guest, '4-telefono');
   await run(async () => false, 8000); await shot(host, '3b-dopo');
+  await host.evaluate(() => document.querySelector('.reazioni button').click());
+  await guest.waitForSelector('.reazione', { timeout: 5000 });
+  ok(true, 'la reazione arriva all’altro giocatore');
   const a = await host.locator('.giocatori .nome').allTextContents(), b = await guest.locator('.giocatori .nome').allTextContents();
   ok(a.join() === b.join() && a.length === bots + 2, 'stessi giocatori sui due schermi: ' + a.join(', '));
 

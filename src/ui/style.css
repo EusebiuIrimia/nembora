@@ -60,14 +60,15 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 
 .gioco { position: fixed; inset: 0; overflow: hidden; }
 .mappa, .mappa canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.giocatori { position: absolute; top: 12px; left: 12px; width: 218px; display: grid; gap: 5px; }
-.giocatori li { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; background: rgba(255, 250, 240, .9); border-radius: 12px; padding: 4px 10px 4px 4px; min-height: 40px; }
+.giocatori { position: absolute; top: 12px; left: 12px; width: 232px; display: grid; gap: 5px; }
+.giocatori li { position: relative; display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; background: rgba(255, 250, 240, .9); border-radius: 12px; padding: 4px 10px 4px 4px; min-height: 40px; }
 .giocatori .punti { display: grid; place-items: center; height: 32px; border-radius: 9px; background: var(--c); color: var(--i); font-weight: 600; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .giocatori .nome { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .giocatori .tocca { background: #fff; outline: 3px solid var(--c); } .giocatori .io .nome { text-decoration: underline 2px; text-underline-offset: 3px; }
 .giocatori .assente { opacity: .55; }
 .conti { display: flex; gap: 4px; font-size: .82rem; font-variant-numeric: tabular-nums; }
-.mazzetto { min-width: 32px; padding: 2px 5px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border-radius: 4px; background: var(--sand); } .mazzetto.vento { background: #cfe3f7; }
+.mazzetto b { font-weight: 600; font-size: .98rem; animation: salta .3s ease-out; }
+.mazzetto { min-width: 38px; padding: 2px 5px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border-radius: 4px; background: var(--sand); } .mazzetto.vento { background: #cfe3f7; }
 
 .stato { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: 14px; padding: 8px 16px; min-height: 46px; max-width: calc(100vw - 540px); box-shadow: inset 0 -4px 0 var(--c); }
 .stato p { font-weight: 600; font-size: 1.08rem; line-height: 1.2; } .stato small { font-size: .88rem; opacity: .85; }
@@ -100,7 +101,7 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 .spiega { position: fixed; z-index: 50; width: max-content; max-width: 260px; transform: translate(-50%, -100%); background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 14px; font-size: .92rem; line-height: 1.35; pointer-events: none; animation: appare .12s ease-out; box-shadow: var(--shadow); }
 .spiega.sotto { transform: translate(-50%, 0); } .spiega b { font-weight: 600; font-size: 1rem; } .spiega .prezzo { display: flex; align-items: center; gap: 6px; margin: 3px 0; } .spiega .prezzo .costo { background: #fff8e8; border-radius: 8px; padding: 3px 6px; } .spiega .serve { color: #ffc7ab; margin-top: 3px; }
 @keyframes appare { from { opacity: 0; } }
-.tocca-a-te { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none; font-size: clamp(2.4rem, 7vw, 4.2rem); font-weight: 700; color: #fff; background: var(--teal); border-radius: 24px; padding: 6px 34px; white-space: nowrap; animation: annuncio 1.5s ease-out both; }
+.tocca-a-te { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); z-index: 9; pointer-events: none; font-size: clamp(2rem, 5vw, 2.8rem); font-weight: 700; color: #fff; background: var(--teal); border-radius: 24px; padding: 6px 34px; white-space: nowrap; animation: annuncio 1.5s ease-out both; }
 @keyframes annuncio { 0% { opacity: 0; scale: .7; } 14%, 72% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1.04; } }
 
 .plancia { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--paper); border-radius: 18px; box-shadow: var(--shadow); padding: 10px; display: grid; gap: 8px; max-width: calc(100vw - 24px); }
@@ -111,15 +112,26 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 @keyframes salta { from { transform: scale(1.7); } }
 .comandi { display: flex; gap: 6px; }
 .costruisci { flex-direction: column; gap: 1px; min-width: 88px; min-height: 66px; padding: 5px 8px; font-size: .88rem; } .costruisci.pronto { background: #cdeee2; box-shadow: inset 0 0 0 2px #2ca584; } .costruisci.scelto { background: var(--ink); color: #fff; }
-.costo { display: inline-flex; min-height: 14px; } .grande { min-width: 136px; font-size: 1.05rem; }
+.costo { display: inline-flex; min-height: 14px; } @media (min-width: 1280px) { .comandi:has(> :nth-child(8)) .costruisci { min-width: 79px; padding: 5px 4px; } .comandi:has(> :nth-child(8)) .grande { min-width: 122px; } }
+.grande { min-width: 136px; font-size: 1.05rem; }
 .invita { animation: invita 1.3s ease-in-out infinite; } @keyframes invita { 50% { background: var(--coral); } }
 .pallini { display: flex; gap: 4px; height: 22px; align-items: center; } .pallini i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; } .pallini .pieno { background: #2ca584; }
+
+.tue-carte { display: flex; align-items: center; gap: 6px; min-height: 42px; overflow-x: auto; }
+.tue-carte .titolo { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; padding: 0 6px; } .tue-carte .con-spiega { display: flex; flex: none; }
+.carta { min-height: 38px; padding: 2px 13px; background: #cfe3f7; border-radius: 9px; box-shadow: inset 0 0 0 2px rgba(44, 39, 66, .16); } .carta:disabled { opacity: .72; } .carta.pronta { box-shadow: inset 0 0 0 2px var(--teal); background: #bfe6e4; }
+.carta.reliquia { background: #ffe39a; opacity: 1; }
+.reazioni { display: flex; gap: 2px; } .reazioni button { flex: 1; padding: 0; min-height: 38px; font-size: 1.25rem; background: transparent; }
+.reazione { position: absolute; left: calc(100% + 4px); top: 50%; translate: 0 -50%; z-index: 7; font-size: 1.7rem; background: #fff; border-radius: 14px; padding: 0 8px; box-shadow: var(--shadow); animation: salta .3s ease-out; }
+.mappe { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; } .mappe label { display: grid; justify-items: center; gap: 4px; padding: 8px 4px; background: var(--sand); border-radius: 12px; cursor: pointer; font-size: .92rem; } .mappe input { position: absolute; opacity: 0; } .mappe svg { width: 74px; height: 46px; color: #a08a66; } .mappe .attivo { background: var(--teal); color: #fff; } .mappe .attivo svg { color: #fff; } .mappe label:has(:focus-visible) { outline: 3px solid var(--coral); } .scelta:disabled .mappe { opacity: .65; }
+.premi { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .premi li { display: grid; background: var(--sand); border-radius: 12px; padding: 8px 12px; font-size: .92rem; }
+.tiri { display: flex; gap: 5px; align-items: flex-end; margin-top: 6px; } .tiri span { flex: 1; display: grid; justify-items: center; } .tiri i { width: 100%; background: var(--teal); border-radius: 5px 5px 0 0; } .tiri small { color: var(--soft); }
 
 .offerte { position: absolute; left: 12px; bottom: 12px; width: 268px; max-height: 44vh; overflow: auto; display: grid; gap: 6px; z-index: 5; }
 .offerte li { background: var(--paper); border-radius: 14px; padding: 10px 12px; box-shadow: inset 0 0 0 3px var(--c), var(--shadow); display: grid; gap: 6px; }
 .patto { display: flex; gap: 12px; flex-wrap: wrap; } .sacca, .sacca span { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; } .sacca { gap: 8px; }
 .linea { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: var(--coral); color: #fff; border-radius: 12px; padding: 8px 16px; z-index: 6; }
-.fianco { position: absolute; right: 64px; top: 120px; bottom: 210px; width: min(340px, calc(100vw - 72px)); z-index: 8; background: var(--paper); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.fianco { position: absolute; right: 64px; top: 120px; bottom: 260px; width: min(340px, calc(100vw - 72px)); z-index: 8; background: var(--paper); border-radius: 18px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
 .fianco > .icona { position: absolute; top: 2px; right: 2px; }
 .passi { display: flex; align-items: center; gap: 8px; } .passi b { min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; } .passi button { width: 44px; padding: 0; font-size: 1.2rem; }
 .passi-lista, .scambio > div { display: grid; gap: 6px; } .scambio { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -138,7 +150,9 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
   .plancia { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); transform: none; max-width: none; padding: 8px; }
   .risorsa { padding: 2px; } .risorsa span { display: none; }
   .comandi { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr 1fr; gap: 5px; } .costruisci { min-width: 0; min-height: 60px; padding: 4px 0; font-size: .72rem; } .grande { grid-column: 1 / -1; min-height: 46px; }
-  .offerte { left: 8px; right: 60px; width: auto; max-width: 340px; bottom: 204px; max-height: 30vh; }
+  .reazione { left: auto; right: 2px; } .tue-carte .nota { font-size: .8rem; }
+  .comandi:has(> :nth-child(8)) { grid-template-columns: 1fr 1.1fr 1fr 1.4fr 1fr 1.05fr .95fr; } .comandi:has(> :nth-child(8)) .costruisci { font-size: .64rem; }
+  .offerte { left: 8px; right: 60px; width: auto; max-width: 340px; bottom: 254px; max-height: 30vh; }
   .ultimo { grid-column: 1 / -1; } .stato small { font-size: .78rem; display: block; line-height: 1.2; } .stato p { font-size: .98rem; }
 }
 .calmo *, .calmo *::before { animation: none !important; transition: none !important; }

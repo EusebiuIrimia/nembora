@@ -1,8 +1,8 @@
-import { RES, type Action, type Bag, type Game, type Player, type Res, type Trade } from './types';
-import { bag, bestStormHex, BREATH_COST, canAct, COST, has, legalFari, legalOsservatori, legalPonti, LIMIT, rate, total, used } from './engine';
+import { isRes, RES, type Action, type Bag, type Game, type Player, type Res, type Trade } from './types';
+import { bag, bestStormHex, BREATH_COST, canAct, COST, has, legalFari, legalOsservatori, legalLinks, LIMIT, linkKind, rate, total, used } from './engine';
 import { pips } from './board';
 
-type Goal = 'osservatorio' | 'faro' | 'ponte' | 'vento';
+type Goal = 'osservatorio' | 'faro' | 'ponte' | 'nave' | 'vento';
 
 function income(g: Game, p: number): Bag {
   const b = bag();
@@ -10,7 +10,7 @@ function income(g: Game, p: number): Bag {
     if (o !== p) return;
     for (const h of g.board.vertices[v].hexes) {
       const x = g.board.hexes[h];
-      if (x.terrain !== 'vortice') b[x.terrain] += pips(x.num) * g.level[v];
+      if (isRes(x.terrain)) b[x.terrain] += pips(x.num) * g.level[v];
     }
   });
   return b;
@@ -23,7 +23,9 @@ function spotValue(g: Game, p: number, v: number, inc: Bag): number {
   const seen = new Set<string>();
   for (const h of vx.hexes) {
     const x = g.board.hexes[h];
-    if (x.terrain === 'vortice') continue;
+    // Della nebbia un bot sa quanto un giocatore: cioè niente, ma scoprire conviene.
+    if (g.hidden.includes(h)) { s += 4; continue; }
+    if (!isRes(x.terrain)) continue;
     s += pips(x.num) * (inc[x.terrain] === 0 ? 1.5 : 1);
     if (!seen.has(x.terrain)) s += 0.8;
     seen.add(x.terrain);
@@ -38,23 +40,28 @@ const maxBy = <T>(a: T[], f: (x: T) => number): T | undefined => {
   return best;
 };
 
-/** Il ponte che avvicina di più a un buon incrocio libero (ricerca fino a 3 ponti). */
-function bestBridge(g: Game, p: number): { e: number; score: number } | null {
-  const inc = income(g, p), { vertices, edges } = g.board;
-  const free = (v: number) => g.owner[v] < 0 && vertices[v].adj.every((a) => g.owner[a] < 0);
-  let best: { e: number; score: number } | null = null;
-  for (const e of legalPonti(g.board, g, p)) {
+/** Il collegamento che avvicina di più a un buon incrocio libero, guardando qualche passo avanti. */
+function bestBridge(g: Game, p: number): { e: number; kind: 'ponte' | 'nave'; score: number } | null {
+  const inc = income(g, p), { vertices, edges, hexes } = g.board, u = used(g, p);
+  const solid = (v: number) => vertices[v].hexes.some((h) => hexes[h].terrain !== 'mare');
+  const free = (v: number) => g.owner[v] < 0 && solid(v) && vertices[v].adj.every((a) => g.owner[a] < 0);
+  let best: { e: number; kind: 'ponte' | 'nave'; score: number } | null = null;
+  for (const e of legalLinks(g.board, g, p)) {
+    const kind = linkKind(g.board, g, e)!;
+    if (u[kind] >= LIMIT[kind]) continue;
     const mine = (v: number) => g.owner[v] === p || vertices[v].edges.some((o) => g.bridges[o] === p);
     let front = [edges[e].a, edges[e].b].filter((v) => !mine(v));
     const seen = new Set(front);
     let score = 0;
-    for (let d = 1; d <= 3 && front.length; d++) {
+    for (let d = 1; d <= 4 && front.length; d++) {
+      // Scoprire un'isola rende subito due risorse e un soffio.
+      if (front.some((v) => vertices[v].hexes.some((h) => g.hidden.includes(h)))) score = Math.max(score, 11 / (d + 0.6));
       for (const v of front) if (free(v)) score = Math.max(score, spotValue(g, p, v, inc) / (d + 0.6));
       front = front.filter((v) => g.owner[v] < 0).flatMap((v) => vertices[v].edges.filter((o) => g.bridges[o] < 0)
         .map((o) => (edges[o].a === v ? edges[o].b : edges[o].a))).filter((v) => !seen.has(v) && !!seen.add(v));
     }
     if (g.objectives.some((o) => o.id === 'rotta' && o.holder !== p)) score += 0.5;
-    if (!best || score > best.score) best = { e, score };
+    if (!best || score > best.score) best = { e, kind, score };
   }
   return best;
 }
@@ -66,7 +73,8 @@ function goals(g: Game, p: Player): Goal[] {
   const spots = u.faro < LIMIT.faro ? legalFari(g.board, g, p.id).length : 0;
   if (spots) out.push('faro');
   if (u.faro && u.osservatorio < LIMIT.osservatorio) out.push('osservatorio');
-  if (!spots && u.faro < LIMIT.faro && u.ponte < LIMIT.ponte && bestBridge(g, p.id)) out.unshift('ponte');
+  const link = !spots && u.faro < LIMIT.faro ? bestBridge(g, p.id) : null;
+  if (link) out.unshift(link.kind);
   if (g.deck.length) out.push('vento');
   // Prima l'obiettivo più vicino, a parità quello in cima.
   return out.sort((a, b) => total(missing(p.hand, COST[a])) - total(missing(p.hand, COST[b])));
@@ -96,7 +104,7 @@ export function botAction(g: Game, pid: number): Action | null {
       return { t: 'faro', v: ranked[easy ? Math.min(ranked.length - 1, 5) : 0].v };
     }
     const from = g.setupVertex, inc = income(g, pid), { edges, vertices } = g.board;
-    const e = maxBy(legalPonti(g.board, g, pid, from), (e) => {
+    const e = maxBy(legalLinks(g.board, g, pid, undefined, from), (e) => {
       const to = edges[e].a === from ? edges[e].b : edges[e].a;
       return Math.max(0, ...vertices[to].adj.filter((v) => v !== from && g.owner[v] < 0 && vertices[v].adj.every((a) => g.owner[a] < 0)).map((v) => spotValue(g, pid, v, inc)));
     });
@@ -123,7 +131,7 @@ export function botAction(g: Game, pid: number): Action | null {
   }
 
   const u = used(g, pid);
-  if (p.freeBridges > 0 && u.ponte < LIMIT.ponte) { const b = bestBridge(g, pid); if (b) return { t: 'ponte', e: b.e }; }
+  if (p.freeBridges > 0) { const b = bestBridge(g, pid); if (b) return { t: 'ponte', e: b.e }; }
   if (has(p.hand, COST.osservatorio) && u.osservatorio < LIMIT.osservatorio) {
     const v = maxBy(legalOsservatori(g, pid), (v) => g.board.vertices[v].hexes.reduce((s, h) => s + pips(g.board.hexes[h].num), 0));
     if (v !== undefined) return { t: 'osservatorio', v };
@@ -144,7 +152,7 @@ export function botAction(g: Game, pid: number): Action | null {
     if (p.cards.includes('zefiro') && p.breath <= 2) return { t: 'card', card: 'zefiro' };
   }
   const list = goals(g, p), goal = list[0];
-  if (goal === 'ponte' && has(p.hand, COST.ponte)) return { t: 'ponte', e: bestBridge(g, pid)!.e };
+  if ((goal === 'ponte' || goal === 'nave') && has(p.hand, COST[goal])) return { t: 'ponte', e: bestBridge(g, pid)!.e };
   if (goal === 'vento' && has(p.hand, COST.vento)) return { t: 'buy' };
   if (goal) {
     const need = missing(p.hand, COST[goal]), want = maxBy(RES.filter((r) => need[r] > 0 && g.bank[r] > 0), (r) => need[r]);
@@ -161,7 +169,7 @@ export function botAction(g: Game, pid: number): Action | null {
   // Mano troppo piena: meglio spendere che rischiare la tempesta.
   if (total(p.hand) > g.settings.handLimit) {
     if (has(p.hand, COST.vento) && g.deck.length) return { t: 'buy' };
-    if (has(p.hand, COST.ponte) && u.ponte < LIMIT.ponte) { const b = bestBridge(g, pid); if (b) return { t: 'ponte', e: b.e }; }
+    { const b = bestBridge(g, pid); if (b && has(p.hand, COST[b.kind])) return { t: 'ponte', e: b.e }; }
   }
   return { t: 'end' };
 }

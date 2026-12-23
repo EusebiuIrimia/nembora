@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Board, Res, View } from '../game/types';
+import { isRes, type Board, type Res, type View, type World } from '../game/types';
 import { COLORS } from '../ui/text';
 import { getWorld, look } from '../ui/skin';
-import { balloonGeometry, faroGeometry, islandGeometry, lampGeometry, osservatorioGeometry, ponteGeometry, S, stoneGeometry, stormGeometry } from './build';
+import { aeronaveGeometry, balloonGeometry, borgoGeometry, castelloGeometry, moloGeometry, naveGeometry, piazzaGeometry, stradaGeometry, faroGeometry, islandGeometry, lampGeometry, osservatorioGeometry, ponteGeometry, S, stoneGeometry, stormGeometry } from './build';
 
 export type Pick = { kind: 'v' | 'e' | 'h'; ids: number[] } | null;
 export type Quality = 'alta' | 'bassa';
@@ -21,9 +21,15 @@ export class BoardScene {
   private sun = new THREE.DirectionalLight('#fff0d0', 3.1);
   private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, flatShading: true });
   private lampMat = new THREE.MeshBasicMaterial({ color: '#ffe58a' });
+  private shoalMat = new THREE.MeshBasicMaterial({ color: '#58b9bf' });
   private spotMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false });
   private hitMat = new THREE.MeshBasicMaterial({ visible: false });
   private clouds!: THREE.ShaderMaterial;
+  private sea!: THREE.ShaderMaterial;
+  private seaMesh!: THREE.Mesh;
+  private skyMesh!: THREE.Mesh;
+  private world3: World = 'nembora';
+  private swim: THREE.Object3D[] = [];
   private board: Board | null = null;
   private pieces = new Map<string, THREE.Object3D>();
   private tokens: THREE.Sprite[] = [];
@@ -109,7 +115,7 @@ export class BoardScene {
     const v = b.vertices.findIndex((p, i) => this.owner[i] >= 0 && ray.distanceToPoint(new THREE.Vector3(X(p.x), 0.4, X(p.y))) < 0.42);
     if (v >= 0) return { kind: 'v', id: v };
     const p = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1), new THREE.Vector3());
-    const h = p ? b.hexes.findIndex((q) => Math.hypot(X(q.x) - p.x, X(q.y) - p.z) < S * 0.82) : -1;
+    const h = p ? b.hexes.findIndex((q) => q.terrain !== 'mare' && Math.hypot(X(q.x) - p.x, X(q.y) - p.z) < S * 0.82) : -1;
     return h >= 0 ? { kind: 'h', id: h } : null;
   }
 
@@ -133,9 +139,10 @@ export class BoardScene {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
     if (!this.board || !w || !h) return;
     const wide = w >= 1280;
-    const free = wide ? { l: 238, r: 292, t: 78, b: 164 } : { l: w > 700 ? 230 : 6, r: 52, t: 128, b: 200 };
+    const free = wide ? { l: 252, r: 292, t: 78, b: 218 } : { l: w > 700 ? 230 : 6, r: 52, t: 128, b: 250 };
     const fw = Math.max(120, w - free.l - free.r), fh = Math.max(120, h - free.t - free.b);
-    const pts = [...this.board.vertices.map((v) => new THREE.Vector3(X(v.x), 0, X(v.y))),
+    const seen = this.board.vertices.filter((v) => v.hexes.some((h) => this.board!.hexes[h].terrain !== 'mare'));
+    const pts = [...seen.map((v) => new THREE.Vector3(X(v.x), 0, X(v.y))),
       ...this.balloons.flatMap((o) => [new THREE.Vector3(o.position.x, 1.5, o.position.z), new THREE.Vector3(o.position.x, -0.3, o.position.z + 0.5)])];
     const box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3()).setY(0), size = box.getSize(new THREE.Vector3());
     // Sugli schermi stretti la mappa si guarda dal lato corto, così resta grande.
@@ -195,6 +202,26 @@ export class BoardScene {
     const sea = new THREE.Mesh(new THREE.CircleGeometry(190, 48).rotateX(-Math.PI / 2), this.clouds);
     sea.position.y = -9; sea.renderOrder = -2;
     this.scene.add(sea);
+    this.skyMesh = sea;
+    this.sea = new THREE.ShaderMaterial({
+      uniforms: { t: { value: 0 } }, fog: false,
+      vertexShader: this.clouds.vertexShader,
+      fragmentShader: `uniform float t;varying vec3 w;${noise}
+        void main(){
+          vec2 p=w.xz;float a=fbm(p*.16+t*.03),b=n(p*.9+vec2(t*.25,a*5.));
+          vec3 col=mix(vec3(.035,.26,.42),vec3(.08,.46,.58),a);
+          col=mix(col,vec3(.42,.74,.78),smoothstep(.62,1.,b)*.16);
+          float crest=smoothstep(.8,.95,n(p*vec2(1.1,3.4)+vec2(t*.35,-t*.1)))*smoothstep(.45,.75,n(p*.3-t*.05));
+          col+=crest*vec3(.34,.31,.26);
+          float d=smoothstep(34.,140.,length(p));
+          col=mix(col,vec3(.98,.72,.52),d);
+          gl_FragColor=vec4(col,1.);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.seaMesh = new THREE.Mesh(new THREE.CircleGeometry(190, 48).rotateX(-Math.PI / 2), this.sea);
+    this.seaMesh.position.y = -0.4; this.seaMesh.renderOrder = -2;
+    this.scene.add(this.seaMesh);
     this.scene.background = new THREE.Color('#ffd0a0');
   }
 
@@ -208,43 +235,67 @@ export class BoardScene {
     return o;
   }
 
-  setBoard(b: Board) {
+  /** `refit` è falso quando si dirada la nebbia: la mappa si ridisegna senza muovere la visuale. */
+  setBoard(b: Board, refit = true) {
     this.board = b;
-    this.world.clear(); this.pieces.clear(); this.tokens = []; this.balloons = []; this.grow = []; this.fx = [];
+    const classic = (this.world3 = getWorld()) === 'classica';
+    this.seaMesh.visible = classic; this.skyMesh.visible = !classic;
+    this.world.clear(); this.pieces.clear(); this.tokens = []; this.balloons = []; this.swim = []; this.grow = []; this.fx = [];
+    const outline: THREE.Vector3[] = [];
     b.hexes.forEach((h, i) => {
-      const o = this.mesh(islandGeometry(h, i, getWorld()));
-      o.position.set(X(h.x), TOP_OFFSET(i), X(h.y));
+      const x = X(h.x), z = X(h.y);
+      if (h.terrain === 'mare') {
+        for (let k = 0; k < 6; k++) for (const v of [h.v[k], h.v[(k + 1) % 6]]) outline.push(new THREE.Vector3(X(b.vertices[v].x), -0.05, X(b.vertices[v].y)));
+        return;
+      }
+      const o = this.mesh(this.g(`i${this.world3}${h.terrain}${h.q},${h.r}`, () => islandGeometry(h, i, this.world3)));
+      o.position.set(x, classic ? 0 : TOP_OFFSET(i), z);
       this.world.add(o);
-      if (h.num && h.terrain !== 'vortice') {
+      if (h.terrain === 'ignota') {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: fogTexture(), transparent: true, depthTest: false }));
+        s.position.set(x, 0.75, z); s.scale.setScalar(1); s.renderOrder = 1;
+        o.receiveShadow = false; this.world.add(s);
+        return;
+      }
+      if (classic) {
+        const shoal = new THREE.Mesh(this.g('shoal', () => new THREE.CylinderGeometry(S * 1.34, S * 1.34, 0.01, 24)), this.shoalMat);
+        shoal.position.set(x, -0.385, z); this.world.add(shoal);
+      }
+      if (isRes(h.terrain)) {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(h.num, h.terrain), transparent: true, depthTest: false }));
-        s.position.set(X(h.x), 0.5, X(h.y)); s.scale.set(TOKEN_W, TOKEN_H, 1); s.renderOrder = 1; s.userData.hex = i;
+        s.position.set(x, 0.5, z); s.scale.set(TOKEN_W, TOKEN_H, 1); s.renderOrder = 1; s.userData.hex = i;
         this.tokens.push(s); this.world.add(s);
       }
     });
-    const stones = new THREE.InstancedMesh(stoneGeometry(), this.mat, b.vertices.length), m = new THREE.Matrix4();
-    b.vertices.forEach((v, i) => stones.setMatrixAt(i, m.makeRotationY(i).setPosition(X(v.x), -0.03, X(v.y))));
+    // Reticolo leggero sulle rotte possibili dell'espansione.
+    if (outline.length) this.world.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(outline), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.22 })));
+    const ground = b.vertices.filter((v) => v.hexes.some((h) => b.hexes[h].terrain !== 'mare' && b.hexes[h].terrain !== 'ignota'));
+    const stones = new THREE.InstancedMesh(this.g(classic ? 'piazza' : 'stone', classic ? piazzaGeometry : stoneGeometry), this.mat, ground.length), m = new THREE.Matrix4();
+    ground.forEach((v, i) => stones.setMatrixAt(i, m.makeRotationY(i).setPosition(X(v.x), classic ? 0.02 : -0.03, X(v.y))));
     stones.receiveShadow = stones.castShadow = true;
     this.world.add(stones);
 
     b.docks.forEach((d, i) => {
-      const e = b.edges[d.edge], h = b.hexes[e.hexes[0]], dir = new THREE.Vector3(e.x - h.x, 0, e.y - h.y).normalize();
+      const e = b.edges[d.edge], h = b.hexes[e.hexes.find((k) => b.hexes[k].terrain !== 'mare' && b.hexes[k].terrain !== 'ignota')!], dir = new THREE.Vector3(e.x - h.x, 0, e.y - h.y).normalize();
       const g = new THREE.Group(), color = d.res ? look(d.res).color : '#e4573d';
-      g.add(this.mesh(this.g('b' + color, () => balloonGeometry(color))));
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: dockTexture(d.res), transparent: true }));
-      label.position.set(0, 0.1, 0.5); label.scale.set(1.6, 0.8, 1); label.renderOrder = 2;
+      const craft = this.mesh(this.g((classic ? 'm' : 'b') + color, () => (classic ? moloGeometry(color) : balloonGeometry(color))));
+      craft.rotation.y = classic ? -Math.atan2(dir.z, dir.x) + Math.PI / 2 : 0;
+      g.add(craft);
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: dockTexture(d.res), transparent: true, depthTest: !classic }));
+      label.position.set(0, classic ? 0.05 : 0.1, classic ? 0.8 : 0.5); label.scale.set(1.6, 0.8, 1); label.renderOrder = 2;
       g.add(label);
-      g.position.set(X(e.x) + dir.x * 1.15, -0.1, X(e.y) + dir.z * 1.15); g.userData.phase = i;
+      g.position.set(X(e.x) + dir.x * 1.15, classic ? SEA_Y : -0.1, X(e.y) + dir.z * 1.15); g.userData.phase = i; g.userData.y = g.position.y;
       this.balloons.push(g); this.world.add(g);
-      // Due funi collegano la mongolfiera alle pietre che danno accesso allo scalo.
+      // Due funi (o passerelle) collegano lo scalo ai punti che ne danno accesso.
       const pts = [e.a, e.b].flatMap((v) => [new THREE.Vector3(X(b.vertices[v].x), 0.03, X(b.vertices[v].y)), new THREE.Vector3(g.position.x, 0.12, g.position.z)]);
       this.world.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#fff6e4' })));
     });
     this.world.add(this.storm, this.spots);
-    this.storm.position.set(0, 30, 0);
-    this.fit();
+    if (refit) { this.storm.position.set(0, 30, 0); this.fit(); }
   }
 
-  update(v: View) {
+  /** `quiet` posa i pezzi già presenti senza animarli. */
+  update(v: View, quiet = false) {
     const b = this.board;
     if (!b) return;
     this.owner = v.owner;
@@ -254,7 +305,7 @@ export class BoardScene {
       if (this.pieces.has(key)) return;
       const o = make();
       this.pieces.set(key, o); this.world.add(o);
-      if (this.calm) return;
+      if (this.calm || quiet) return;
       o.scale.setScalar(0.01); this.grow.push({ o, t: 0 });
     };
     v.owner.forEach((p, i) => {
@@ -262,8 +313,10 @@ export class BoardScene {
       const color = COLORS[v.players[p].color].hex, big = v.level[i] === 2;
       put(`v${i}:${v.level[i]}`, () => {
         const g = new THREE.Group();
-        g.add(this.mesh(this.g((big ? 'o' : 'f') + color, () => (big ? osservatorioGeometry(color) : faroGeometry(color)))));
-        if (!big) g.add(this.mesh(this.g('lamp', lampGeometry), this.lampMat));
+        const classic = this.world3 === 'classica';
+        g.add(this.mesh(classic ? this.g((big ? 'K' : 'B') + color, () => (big ? castelloGeometry(color) : borgoGeometry(color)))
+          : this.g((big ? 'o' : 'f') + color, () => (big ? osservatorioGeometry(color) : faroGeometry(color)))));
+        if (!big && !classic) g.add(this.mesh(this.g('lamp', lampGeometry), this.lampMat));
         g.position.set(X(b.vertices[i].x), 0.02, X(b.vertices[i].y));
         return g;
       });
@@ -272,8 +325,11 @@ export class BoardScene {
       if (p < 0) return;
       const color = COLORS[v.players[p].color].hex, e = b.edges[i];
       put('e' + i, () => {
-        const o = this.mesh(this.g('p' + color, () => ponteGeometry(color)));
-        o.position.set(X(e.x), 0, X(e.y));
+        const classic = this.world3 === 'classica', boat = v.boats[i];
+        const o = this.mesh(boat ? this.g((classic ? 'n' : 'a') + color, () => (classic ? naveGeometry(color) : aeronaveGeometry(color)))
+          : this.g((classic ? 's' : 'p') + color, () => (classic ? stradaGeometry(color) : ponteGeometry(color))));
+        o.position.set(X(e.x), boat && classic ? SEA_Y : 0, X(e.y));
+        if (boat) { o.userData = { phase: i, y: o.position.y }; this.swim.push(o); }
         o.rotation.y = -Math.atan2(b.vertices[e.b].y - b.vertices[e.a].y, b.vertices[e.b].x - b.vertices[e.a].x);
         return o;
       });
@@ -317,7 +373,7 @@ export class BoardScene {
   /** Le risorse prodotte salgono dagli edifici che le ricevono. */
   harvest(sum: number, v: View) {
     this.board?.hexes.forEach((h, i) => {
-      if (h.num !== sum || i === v.storm || h.terrain === 'vortice') return;
+      if (h.num !== sum || i === v.storm || !isRes(h.terrain)) return;
       for (const id of h.v) {
         const o = v.owner[id];
         if (o < 0) continue;
@@ -359,8 +415,9 @@ export class BoardScene {
     const dt = Math.min(0.1, this.clock.getDelta()), t = this.clock.getElapsed();
     this.controls.update();
     if (!this.calm) {
-      this.clouds.uniforms.t.value = t;
-      for (const b of this.balloons) b.position.y = -0.1 + Math.sin(t * 0.9 + b.userData.phase * 1.7) * 0.09;
+      this.clouds.uniforms.t.value = this.sea.uniforms.t.value = t;
+      for (const o of this.swim) o.position.y = o.userData.y + Math.sin(t * 1.4 + o.userData.phase) * 0.04;
+      for (const b of this.balloons) b.position.y = b.userData.y + Math.sin(t * 0.9 + b.userData.phase * 1.7) * (this.world3 === 'classica' ? 0.04 : 0.09);
       this.storm.rotation.y = t * 0.35;
       // Un solo lampo morbido ogni 18-35 secondi.
       this.flash -= dt;
@@ -397,6 +454,8 @@ export class BoardScene {
 }
 
 /** Le isole galleggiano a quote appena diverse. */
+/** Livello a cui galleggiano le navi. */
+const SEA_Y = -0.42;
 const TOKEN_W = 1.72, TOKEN_H = 1.075;
 const TOP_OFFSET = (i: number) => -0.05 + ((i * 37) % 7) * 0.018;
 
@@ -433,6 +492,12 @@ function numberTexture(n: number, res: Res) {
     c.font = `700 88px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(String(n), 184, 72);
     for (let i = 0; i < p; i++) { c.beginPath(); c.arc(184 + (i - (p - 1) / 2) * 15, 122, 5.5, 0, 7); c.fill(); }
+  });
+}
+function fogTexture() {
+  return texture('nebbia', 128, 128, (c) => {
+    c.fillStyle = '#5b5480'; c.beginPath(); c.arc(64, 64, 54, 0, 7); c.fill();
+    c.fillStyle = '#fff'; c.font = `700 84px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', 64, 68);
   });
 }
 function dockTexture(res: Res | null) {

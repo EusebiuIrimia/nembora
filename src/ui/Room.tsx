@@ -8,6 +8,7 @@ import { Chat } from './Chat';
 
 export interface Shared {
   session: Session; lobby: Lobby; me: string; net: { s: NetState; text?: string }; chat: ChatLine[];
+  reacts: Record<string, { id: number; e: number }>;
   say: (t: string) => void; leave: () => void;
 }
 
@@ -58,7 +59,7 @@ export function Room({ session, lobby, me, net, chat, say, leave }: Shared) {
         </section>
         <section class="foglio"><Chat chat={chat} session={session} /></section>
         </div>
-        <section class="foglio"><h2>Impostazioni</h2><MatchSettings s={lobby.settings} isHost={!!host} inGame={false} onChange={(s) => host?.setSettings(s)} /></section>
+        <section class="foglio"><h2>Impostazioni</h2><MatchSettings s={lobby.settings} isHost={!!host} inGame={false} players={lobby.seats.length} onChange={(s) => host?.setSettings(s)} /></section>
       </div>
     </main>
   );

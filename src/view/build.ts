@@ -27,7 +27,8 @@ const at = (g: G, x: number, y: number, z: number, ry = 0, s = 1) => g.scale(s, 
 const merge = (parts: G[]) => mergeGeometries(parts)!;
 
 /** Prato e roccia: ogni risorsa ha un colore di fondo ben distinto, riconoscibile da lontano. */
-const GROUND: Record<World, Record<Terrain, [string, string]>> = {
+type Ground = Exclude<Terrain, 'mare' | 'ignota'>;
+const GROUND: Record<World, Record<Ground, [string, string]>> = {
   nembora: {
     ambra: ['#93a02c', '#7a5138'], rame: ['#cf6a40', '#8a4a34'], lino: ['#7fb2ee', '#5d6a8c'],
     miele: ['#f6c83c', '#8d6236'], cristallo: ['#cdbcf7', '#665c9c'], vortice: ['#a7a294', '#645f63'],
@@ -39,7 +40,7 @@ const GROUND: Record<World, Record<Terrain, [string, string]>> = {
 };
 
 /** Roccia sospesa: bordo esagonale irregolare che si assottiglia verso il basso. */
-function rock(t: Terrain, w: World, r: () => number): G[] {
+function rock(t: Ground, w: World, r: () => number): G[] {
   const [grass, stone] = GROUND[w][t], R = S * 0.86, pos: number[] = [], top: number[] = [];
   const N = 18, rim: THREE.Vector3[][] = [];
   const depth = 1.5 + r() * 0.7;
@@ -82,7 +83,7 @@ function scatter(n: number, r: () => number, min = 0.72, max = 1.42, gap = 0.34)
   return out;
 }
 
-type Props = Record<Terrain, (r: () => number) => G[]>;
+type Props = Record<Ground, (r: () => number) => G[]>;
 const PROPS: Props = {
   ambra: (r) => scatter(13, r).flatMap(([x, z]) => {
     const s = 0.75 + r() * 0.6, c = ['#f2952b', '#e2701f', '#f7b63c'][Math.floor(r() * 3)];
@@ -171,9 +172,30 @@ const CLASSIC: Props = {
   vortice: PROPS.vortice,
 };
 
+/** Terra ferma della modalità classica: esagoni accostati, con una riva di sabbia che scende in acqua. */
+function shore(t: Ground, r: () => number): G[] {
+  const [grass] = GROUND.classica[t], hex = (k: number, y: number) => Array.from({ length: 6 }, (_, i) => {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    return new THREE.Vector3(Math.cos(a) * S * k, y, Math.sin(a) * S * k);
+  });
+  const make = (rings: THREE.Vector3[][], cap: boolean) => {
+    const p: number[] = [], tri = (...v: THREE.Vector3[]) => v.forEach((q) => p.push(q.x, q.y, q.z)), mid = new THREE.Vector3(0, 0.05, 0);
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6;
+      if (cap) tri(mid, rings[0][j], rings[0][i]);
+      for (let l = 0; l < rings.length - 1; l++) { tri(rings[l][i], rings[l][j], rings[l + 1][j]); tri(rings[l][i], rings[l + 1][j], rings[l + 1][i]); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
+    return g;
+  };
+  return [paint(make([hex(0.9, 0.02), hex(1, 0)], true), grass, 0.04, r), paint(make([hex(1, 0), hex(1.1, -0.16), hex(1.24, -0.55)], false), '#ecd6a2', 0.05, r)];
+}
+
 export function islandGeometry(h: Hex, i: number, w: World): G {
+  if (h.terrain === 'mare' || h.terrain === 'ignota') return fogGeometry(i);
   const s: HasRng = { rng: i * 7919 + h.q * 131 + h.r * 17 + 5 }, r = () => rand(s);
-  return merge([...rock(h.terrain, w, r), ...(w === 'classica' ? CLASSIC : PROPS)[h.terrain](r)]);
+  return merge([...(w === 'classica' ? shore(h.terrain, r) : rock(h.terrain, w, r)), ...(w === 'classica' ? CLASSIC : PROPS)[h.terrain](r)]);
 }
 
 /** Pietra sospesa su cui sorgono fari e osservatori. */
@@ -239,3 +261,78 @@ export function stormGeometry(): G {
   }
   return merge(parts);
 }
+
+/** Banco di nebbia che copre un'isola non ancora scoperta. */
+function fogGeometry(i: number): G {
+  const s: HasRng = { rng: i * 311 + 9 }, r = () => rand(s);
+  return merge(Array.from({ length: 15 }, () => {
+    const a = r() * 6.3, d = Math.sqrt(r()) * 1.15, q = 0.42 + r() * 0.3;
+    return paint(new THREE.IcosahedronGeometry(q, 1).scale(1, 0.62, 1).translate(Math.cos(a) * d, 0.05 + r() * 0.2, Math.sin(a) * d), r() < 0.7 ? '#ffffff' : '#dfe6f5', 0.03, r);
+  }));
+}
+
+const WALL = '#f3e6cb', BEAM = '#6a4428', STONE = '#b9b2a6';
+const roof = (w: number, h: number, d: number, color: string) => {
+  const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
+  return paint(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2), color, 0.06);
+};
+const box = (w: number, h: number, d: number, color: string, vary = 0.03) => paint(new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), color, vary);
+const flag = (color: string, y: number, x = 0, z = 0): G[] => [
+  paint(cyl(0.012, 0.012, 0.3, 4).translate(x, y, z), BEAM), paint(new THREE.BoxGeometry(0.17, 0.1, 0.015).translate(x + 0.09, y + 0.24, z), color)];
+
+/** Borgo: tre case a graticcio attorno a una piazzetta, con i tetti del colore del giocatore. */
+export function borgoGeometry(color: string): G {
+  const house = (x: number, z: number, ry: number, k: number) => [
+    box(0.24, 0.2, 0.3, WALL), ...[-0.12, 0.12].map((u) => box(0.025, 0.2, 0.31, BEAM).translate(u, 0, 0)), box(0.25, 0.025, 0.31, BEAM).translate(0, 0.17, 0),
+    roof(0.34, 0.2, 0.36, color).translate(0, 0.2, 0), box(0.05, 0.16, 0.05, STONE).translate(0.08, 0.28, 0.08),
+  ].map((g) => at(g, x, 0.04, z, ry, k));
+  return merge([paint(cyl(0.42, 0.45, 0.05, 12), '#d9cba9', 0.05), ...house(-0.15, -0.1, 0.3, 1.1), ...house(0.18, 0.02, -1.1, 0.95), ...house(-0.05, 0.22, 1.5, 0.8), ...flag(color, 0.05, 0.02, 0.02)]).scale(1.22, 1.22, 1.22);
+}
+/** Castello: mura, quattro torri e un mastio con lo stendardo. */
+export function castelloGeometry(color: string): G {
+  const parts: G[] = [paint(cyl(0.5, 0.54, 0.06, 12), '#cdbf9f', 0.05)];
+  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    parts.push(paint(cyl(0.11, 0.125, 0.46, 9).translate(x * 0.3, 0.05, z * 0.3), STONE, 0.07), paint(cone(0.155, 0.24, 9).translate(x * 0.3, 0.51, z * 0.3), color, 0.05));
+  }
+  for (const k of [-0.3, 0.3]) {
+    parts.push(box(0.5, 0.28, 0.08, STONE, 0.07).translate(0, 0.05, k), box(0.08, 0.28, 0.5, STONE, 0.07).translate(k, 0.05, 0));
+    for (const u of [-0.14, 0, 0.14]) parts.push(box(0.07, 0.07, 0.09, '#cbc4b7').translate(u, 0.33, k));
+  }
+  parts.push(box(0.14, 0.18, 0.09, BEAM).translate(0, 0.05, 0.305), box(0.27, 0.62, 0.27, '#cbc4b7', 0.06).translate(0, 0.05, 0));
+  parts.push(paint(new THREE.ConeGeometry(0.25, 0.26, 4).rotateY(Math.PI / 4).translate(0, 0.8, 0), color, 0.05), ...flag(color, 0.9));
+  return merge(parts).scale(1.1, 1.1, 1.1);
+}
+/** Strada lastricata: selciato chiaro fra due cordoli del colore del giocatore. */
+export function stradaGeometry(color: string): G {
+  const L = S - 0.5, parts: G[] = [paint(new THREE.BoxGeometry(L, 0.08, 0.42).translate(0, 0.045, 0), color, 0.02)];
+  for (let i = 0; i < 9; i++) for (const z of [-0.06, 0.06]) {
+    parts.push(paint(new THREE.BoxGeometry(L / 9 - 0.03, 0.05, 0.085).translate(((i + (z > 0 ? 0.62 : 0.38)) / 9 - 0.5) * L, 0.08, z), '#efe4cc', 0.12));
+  }
+  for (const u of [-0.5, 0.5]) for (const z of [-0.19, 0.19]) parts.push(paint(cyl(0.035, 0.045, 0.2, 6).translate(u * L, 0, z), color));
+  return merge(parts);
+}
+
+const hull = (L: number, w: number, h: number, color: string) => {
+  const p = new THREE.CylinderGeometry(w, w * 0.45, h, 12).scale(L / (2 * w), 1, 1).translate(0, h / 2, 0);
+  return paint(p, color, 0.08);
+};
+/** Cocca medievale con la vela gonfia. */
+export function naveGeometry(color: string, scale = 1): G {
+  const sail = new THREE.SphereGeometry(0.34, 10, 6, -0.75, 1.5, 0.75, 1.5).scale(0.55, 1.05, 1).rotateY(Math.PI / 2 - 0.3).translate(-0.04, 0.52, 0);
+  return merge([
+    hull(1.15, 0.2, 0.2, '#8a5a34'), hull(1.2, 0.215, 0.045, color).translate(0, 0.19, 0), box(0.26, 0.14, 0.28, '#a06c40', 0.06).translate(-0.4, 0.2, 0),
+    paint(cyl(0.02, 0.028, 0.85, 6).translate(0.02, 0.15, 0), BEAM), paint(sail, color, 0.03), paint(sail.clone().scale(-1, 1, 1), color, 0.03), ...flag(color, 0.88, 0.02),
+  ]).scale(scale, scale, scale);
+}
+/** Aeronave: involucro a spicchi e navicella di rame. */
+export function aeronaveGeometry(color: string): G {
+  const parts: G[] = [];
+  for (let i = 0; i < 10; i++) parts.push(paint(new THREE.SphereGeometry(0.25, 2, 10, (i / 10) * Math.PI * 2, Math.PI / 5).rotateZ(Math.PI / 2).scale(2.5, 1, 1).translate(0, 0.62, 0), i % 2 ? '#fff6e4' : color, 0.015));
+  parts.push(hull(0.6, 0.11, 0.14, '#b5673f').translate(0, 0.12, 0));
+  for (const x of [-0.18, 0.18]) for (const z of [-0.08, 0.08]) parts.push(paint(cyl(0.01, 0.01, 0.24, 3).translate(x, 0.24, z), BEAM));
+  for (const a of [0, Math.PI / 2]) parts.push(paint(new THREE.BoxGeometry(0.2, 0.36, 0.02).rotateX(a).translate(-0.56, 0.62, 0), color));
+  return merge(parts);
+}
+/** Molo con una nave mercantile: è lo scalo della modalità classica. */
+export const moloGeometry = (color: string) => naveGeometry(color, 1.05);
+export const piazzaGeometry = () => paint(new THREE.CylinderGeometry(0.2, 0.24, 0.07, 9), '#ddcfae', 0.08);

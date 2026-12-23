@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { apply, bag, newGame, points, RuleError, total, viewFor, waitingFor } from '../src/game/engine';
+import { apply, bag, isLand, newGame, points, publicBoard, RuleError, total, viewFor, waitingFor } from '../src/game/engine';
 import { botAction, noteOffer, resetBotMemory } from '../src/game/bot';
 import { islandCount, makeBoard } from '../src/game/board';
-import { DEFAULT_SETTINGS, RES, type Game, type Settings } from '../src/game/types';
+import { DEFAULT_SETTINGS, isRes, MAPS, RES, type Game, type Settings } from '../src/game/types';
 
 const make = (n: number, seed: number, s: Partial<Settings> = {}) =>
   newGame({ players: Array.from({ length: n }, (_, i) => ({ name: 'G' + i, color: i, bot: true })), settings: { ...DEFAULT_SETTINGS, ...s }, seed });
@@ -130,5 +130,55 @@ describe('modalità', () => {
   it('il registro dice dove si è costruito', () => {
     const g = afterSetup(3, 2);
     expect(g.log.filter((e) => e.k === 'faro').every((e) => g.owner[e.at!.id] === e.p)).toBe(true);
+  });
+});
+
+describe('mappe fisse ed espansione', () => {
+  const shape = (b: ReturnType<typeof makeBoard>) => b.hexes.filter((h) => h.terrain !== 'mare').map((h) => h.q + ',' + h.r).sort().join(' ');
+  it.each(MAPS.filter((m) => m !== 'casuale'))('%s: forma fissa, risorse mischiate, terra unita', (map) => {
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const [a, b] = [1, 2].map((rng) => makeBoard({ rng }, n, map));
+      expect(shape(a)).toBe(shape(b));
+      expect(a.hexes.map((h) => h.terrain)).not.toEqual(b.hexes.map((h) => h.terrain));
+      expect(a.hexes.length).toBe(islandCount(n));
+      const seen = new Set([0]), q = [0];
+      while (q.length) for (const v of a.vertices[q.pop()!].adj) if (!seen.has(v)) { seen.add(v); q.push(v); }
+      expect(seen.size).toBe(a.vertices.length);
+      for (const e of a.edges) if (e.hexes.length === 2) expect(e.hexes.every((h) => [6, 8].includes(a.hexes[h].num))).toBe(false);
+    }
+  });
+  it.each([2, 4, 7, 10])('con il mare in %i ogni isola lontana è separata e raggiungibile', (n) => {
+    for (const map of MAPS) for (const rng of [1, 2, 3]) {
+      const b = makeBoard({ rng }, n, map, true), far = new Set(b.far);
+      expect(far.size).toBeGreaterThanOrEqual(5);
+      for (const h of far) expect(isRes(b.hexes[h].terrain)).toBe(true);
+      const touches = (v: number, f: (h: number) => boolean) => b.vertices[v].hexes.some(f);
+      const main = (h: number) => !far.has(h) && b.hexes[h].terrain !== 'mare';
+      expect(b.vertices.some((_, v) => touches(v, main) && touches(v, (h) => far.has(h)))).toBe(false);
+      // Dalla terra principale, passando solo per lati che toccano mare o terra, si arriva a tutte.
+      const seen = new Set(b.vertices.flatMap((_, v) => (touches(v, main) ? [v] : []))), q = [...seen];
+      while (q.length) { const v = q.pop()!; for (const e of b.vertices[v].edges) { if (b.edges[e].hexes.every((h) => far.has(h))) continue; const w = b.edges[e].a === v ? b.edges[e].b : b.edges[e].a; if (!seen.has(w)) { seen.add(w); q.push(w); } } }
+      for (const h of far) expect(b.hexes[h].v.some((v) => seen.has(v))).toBe(true);
+    }
+  });
+  it('partite complete con navi e scoperte', () => {
+    let found = 0;
+    for (const [n, map] of [[3, 'casuale'], [5, 'laguna'], [8, 'stretto']] as const) {
+      const g = play(make(n, 11, { map, sea: true }));
+      expect(g.phase).toBe('over');
+      expect(g.boats.every((x, e) => !x || g.bridges[e] >= 0)).toBe(true);
+      found += g.players.reduce((t, p) => t + p.found, 0);
+    }
+    expect(found).toBeGreaterThan(0);
+  }, 60000);
+  it('la nebbia non rivela terreno né numero, e non ci si può costruire o portare la tempesta', () => {
+    const g = afterSetup(4, 3, { sea: true }), b = publicBoard(g);
+    expect(g.hidden.length).toBeGreaterThan(0);
+    for (const h of g.hidden) {
+      expect(b.hexes[h]).toMatchObject({ terrain: 'ignota', num: 0 });
+      expect(isLand(g.board, g, h)).toBe(false);
+      expect(() => apply({ ...g, phase: 'storm' }, g.current, { t: 'storm', hex: h, victim: -1 })).toThrow(RuleError);
+    }
+    expect(b.far).toBeUndefined();
   });
 });

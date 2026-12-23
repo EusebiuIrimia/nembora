@@ -1,4 +1,4 @@
-import { CARDS, OBJECTIVES, RES, type Action, type Bag, type Board, type Card, type Game, type LogEntry, type Objective, type Player, type Res, type Settings, type View } from './types';
+import { CARDS, isRes, OBJECTIVES, RES, type Action, type Bag, type Board, type Card, type Game, type LogEntry, type Objective, type Player, type Res, type Settings, type View } from './types';
 import { makeBoard } from './board';
 import { rand, randInt, shuffle } from './rng';
 
@@ -11,18 +11,19 @@ export const has = (b: Bag, c: Partial<Bag>) => RES.every((r) => b[r] >= (c[r] ?
 
 export const COST = {
   ponte: { ambra: 1, lino: 1 },
+  nave: { ambra: 1, rame: 1 },
   faro: { ambra: 1, rame: 1, miele: 1 },
   osservatorio: { cristallo: 2, rame: 2 },
   vento: { cristallo: 1, miele: 1 },
 } satisfies Record<string, Partial<Bag>>;
-export const LIMIT = { ponte: 16, faro: 6, osservatorio: 4 };
+export const LIMIT = { ponte: 16, nave: 12, faro: 6, osservatorio: 4 };
 export const BREATH_COST = 3, BREATH_MAX = 6;
 /** Valore minimo per conquistare un obiettivo, che vale 2 punti. */
-export const OBJ_MIN: Record<Objective, number> = { rotta: 5, esploratore: 8, venti: 3, scali: 2, costa: 4, astronomo: 2 };
+export const OBJ_MIN: Record<Objective, number> = { rotta: 5, esploratore: 8, venti: 3, scali: 2, costa: 4, astronomo: 2, navigatore: 2 };
 
 export function newGame(opts: { players: { name: string; color: number; bot: boolean }[]; settings: Settings; seed: number }): Game {
   const s = { rng: opts.seed | 0 }, n = opts.players.length;
-  const board = makeBoard(s, n);
+  const board = makeBoard(s, n, opts.settings.map, opts.settings.sea);
   const k = Math.ceil(n / 4);
   const amounts: Record<Card, number> = { scirocco: 9, maestrale: 4, levante: 4, zefiro: 4, reliquia: 4 };
   const deck = shuffle(s, CARDS.flatMap((c) => Array<Card>(amounts[c] * k).fill(c)));
@@ -31,11 +32,13 @@ export function newGame(opts: { players: { name: string; color: number; bot: boo
     board, settings: opts.settings, nextSettings: null, simultaneous: false,
     players: shuffle(s, opts.players.map((p) => p)).map((p, id): Player => ({
       ...p, id, hand: bag(), cards: [], fresh: [], playedCards: 0, cardPlayed: false,
-      breath: 0, freeBridges: 0, ready: false, mustDiscard: 0,
+      breath: 0, freeBridges: 0, ready: false, mustDiscard: 0, found: 0,
     })),
     phase: 'setup', current: 0, round: 0, setupStep: 0, setupVertex: -1,
     storm: board.hexes.findIndex((h) => h.terrain === 'vortice'), stormReturn: 'main',
     owner: board.vertices.map(() => -1), level: board.vertices.map(() => 0), bridges: board.edges.map(() => -1),
+    boats: board.edges.map(() => false), hidden: [...(board.far ?? [])],
+    stats: { rolls: Array(13).fill(0), made: Array(n).fill(0), lost: Array(n).fill(0), trades: Array(n).fill(0) },
     bank: bag(Object.fromEntries(RES.map((r) => [r, stock]))), deck, dice: null,
     objectives: pickObjectives(s, opts.settings).map((id) => ({ id, holder: -1, value: 0 })),
     trades: [], nextId: 1, log: [], winner: -1, rng: s.rng,
@@ -45,8 +48,10 @@ export function newGame(opts: { players: { name: string; color: number; bot: boo
 }
 
 /** Modalità classica: tre obiettivi sempre uguali. Nembora: ogni partita ne pesca di diversi. */
-const pickObjectives = (s: { rng: number }, x: Settings): Objective[] =>
-  x.world === 'classica' ? ['rotta', 'costa', 'astronomo'] : shuffle(s, [...OBJECTIVES]).slice(0, x.objectives);
+function pickObjectives(s: { rng: number }, x: Settings): Objective[] {
+  const base: Objective[] = x.world === 'classica' ? ['rotta', 'costa', 'astronomo'] : shuffle(s, OBJECTIVES.filter((o) => o !== 'navigatore')).slice(0, x.objectives);
+  return x.sea ? [...base, 'navigatore'] : base;
+}
 
 const isSimultaneous = (g: Game) =>
   g.settings.turnMode === 'simultanei' || (g.settings.turnMode === 'auto' && g.players.length > 6);
@@ -57,19 +62,30 @@ const log = (g: Game, e: Omit<LogEntry, 'id'>) => {
 };
 
 // ---------- Regole di posizionamento ----------
-type Net = Pick<Game, 'owner' | 'bridges' | 'level'>;
-const farEnough = (b: Board, g: Net, v: number) => g.owner[v] < 0 && b.vertices[v].adj.every((a) => g.owner[a] < 0);
+type Net = Pick<Game, 'owner' | 'bridges' | 'level' | 'boats' | 'hidden'>;
+/** Terra già visibile: né mare né nebbia. */
+export const isLand = (b: Board, g: Pick<Game, 'hidden'>, h: number) => b.hexes[h].terrain !== 'mare' && b.hexes[h].terrain !== 'ignota' && !g.hidden.includes(h);
+export const landCount = (b: Board, g: Pick<Game, 'hidden'>, v: number) => b.vertices[v].hexes.filter((h) => isLand(b, g, h)).length;
+const farEnough = (b: Board, g: Net, v: number) => g.owner[v] < 0 && landCount(b, g, v) > 0 && b.vertices[v].adj.every((a) => g.owner[a] < 0);
+
+/** Cosa si può posare su un lato: un ponte se tocca terra, una nave se è mare aperto, nulla dentro la nebbia. */
+export function linkKind(b: Board, g: Pick<Game, 'hidden'>, e: number): 'ponte' | 'nave' | null {
+  const hs = b.edges[e].hexes;
+  return hs.some((h) => isLand(b, g, h)) ? 'ponte' : hs.some((h) => b.hexes[h].terrain === 'mare') ? 'nave' : null;
+}
 
 export function legalFari(b: Board, g: Net, p: number, setup = false): number[] {
   return b.vertices.map((_, v) => v).filter((v) => farEnough(b, g, v) && (setup || b.vertices[v].edges.some((e) => g.bridges[e] === p)));
 }
-export function legalPonti(b: Board, g: Net, p: number, fromVertex = -1): number[] {
+export function legalLinks(b: Board, g: Net, p: number, kind?: 'ponte' | 'nave', fromVertex = -1): number[] {
   return b.edges.map((_, e) => e).filter((e) => {
     if (g.bridges[e] >= 0) return false;
     const { a, b: c } = b.edges[e];
-    if (fromVertex >= 0) return a === fromVertex || c === fromVertex;
-    // Un ponte non può passare oltre un edificio altrui.
-    return [a, c].some((v) => g.owner[v] === p || (g.owner[v] < 0 && b.vertices[v].edges.some((o) => g.bridges[o] === p)));
+    if (fromVertex >= 0 ? a !== fromVertex && c !== fromVertex
+      // Un collegamento non può passare oltre un edificio altrui.
+      : ![a, c].some((v) => g.owner[v] === p || (g.owner[v] < 0 && b.vertices[v].edges.some((o) => g.bridges[o] === p)))) return false;
+    const k = linkKind(b, g, e);
+    return k !== null && (!kind || k === kind);
   });
 }
 export const legalOsservatori = (g: Net, p: number) => g.owner.map((_, v) => v).filter((v) => g.owner[v] === p && g.level[v] === 1);
@@ -77,7 +93,7 @@ export const legalOsservatori = (g: Net, p: number) => g.owner.map((_, v) => v).
 export function used(g: Net, p: number) {
   let faro = 0, osservatorio = 0;
   g.owner.forEach((o, v) => { if (o === p) g.level[v] === 2 ? osservatorio++ : faro++; });
-  return { faro, osservatorio, ponte: g.bridges.filter((x) => x === p).length };
+  return { faro, osservatorio, ponte: g.bridges.filter((x, e) => x === p && !g.boats[e]).length, nave: g.bridges.filter((x, e) => x === p && g.boats[e]).length };
 }
 
 export function rate(b: Board, g: Net, p: number, r: Res): number {
@@ -115,10 +131,11 @@ export function objectiveValue(g: Game, p: number, o: Objective): number {
   const mine = g.owner.flatMap((w, v) => (w === p ? [v] : []));
   switch (o) {
     case 'rotta': return longestRoute(g, p);
-    case 'esploratore': return new Set(mine.flatMap((v) => g.board.vertices[v].hexes)).size;
+    case 'esploratore': return new Set(mine.flatMap((v) => g.board.vertices[v].hexes).filter((h) => isLand(g.board, g, h))).size;
     case 'venti': return g.players[p].playedCards;
     case 'scali': return new Set(mine.map((v) => g.board.vertices[v].dock).filter((d) => d >= 0)).size;
-    case 'costa': return mine.filter((v) => g.board.vertices[v].hexes.length < 3).length;
+    case 'costa': return mine.filter((v) => landCount(g.board, g, v) < 3).length;
+    case 'navigatore': return g.players[p].found;
     case 'astronomo': return mine.filter((v) => g.level[v] === 2).length;
   }
 }
@@ -175,12 +192,13 @@ const cleanRes = (r: unknown): Res => (RES.includes(r as Res) ? (r as Res) : fai
 function produce(g: Game, sum: number) {
   const want = g.players.map(() => bag());
   g.board.hexes.forEach((h, i) => {
-    if (h.num !== sum || i === g.storm || h.terrain === 'vortice') return;
+    if (h.num !== sum || i === g.storm || !isRes(h.terrain) || g.hidden.includes(i)) return;
     for (const v of h.v) if (g.owner[v] >= 0) want[g.owner[v]][h.terrain] += g.level[v];
   });
   // Se il deposito non basta per tutti, si parte da chi ha tirato.
   for (let i = 0; i < g.players.length; i++) {
     const p = g.players[(g.current + i) % g.players.length], got = take(g, p, want[p.id]);
+    g.stats.made[p.id] += total(got);
     if (total(got)) log(g, { k: 'produce', p: p.id, bag: got });
     else p.breath = Math.min(BREATH_MAX, p.breath + 1);
   }
@@ -231,8 +249,8 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
   if (setup ? p.id !== g.current : !canAct(g, p)) fail('Non è il tuo turno.');
   const left = (k: keyof typeof LIMIT) => { if (used(g, p.id)[k] >= LIMIT[k]) fail('Hai finito questi pezzi.'); };
   if (a.t === 'faro') {
-    if (setup && g.setupVertex >= 0) fail('Ora posa il ponte.');
-    if (!legalFari(g.board, g, p.id, setup).includes(a.v)) fail('Qui non puoi costruire un faro.');
+    if (setup && g.setupVertex >= 0) fail('Ora scegli il collegamento.');
+    if (!legalFari(g.board, g, p.id, setup).includes(a.v)) fail('Qui non puoi costruire.');
     if (!setup) { left('faro'); pay(g, p, COST.faro); }
     g.owner[a.v] = p.id; g.level[a.v] = 1;
     log(g, { k: 'faro', p: p.id, at: { kind: 'v', id: a.v } });
@@ -240,16 +258,18 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
       g.setupVertex = a.v;
       if (g.setupStep >= g.players.length) {
         const start = bag();
-        for (const h of g.board.vertices[a.v].hexes) { const t = g.board.hexes[h].terrain; if (t !== 'vortice') start[t]++; }
+        for (const h of g.board.vertices[a.v].hexes) { const t = g.board.hexes[h].terrain; if (isRes(t)) start[t]++; }
         log(g, { k: 'produce', p: p.id, bag: take(g, p, start) });
       }
     }
   } else if (a.t === 'ponte') {
-    if (setup && g.setupVertex < 0) fail('Prima posa il faro.');
-    if (!legalPonti(g.board, g, p.id, setup ? g.setupVertex : -1).includes(a.e)) fail('Qui non puoi costruire un ponte.');
-    if (!setup) { left('ponte'); if (p.freeBridges > 0) p.freeBridges--; else pay(g, p, COST.ponte); }
-    g.bridges[a.e] = p.id;
-    log(g, { k: 'ponte', p: p.id, at: { kind: 'e', id: a.e } });
+    if (setup && g.setupVertex < 0) fail('Prima posa l’edificio.');
+    if (!legalLinks(g.board, g, p.id, undefined, setup ? g.setupVertex : -1).includes(a.e)) fail('Qui non puoi costruire.');
+    const kind = linkKind(g.board, g, a.e)!;
+    if (!setup) { left(kind); if (p.freeBridges > 0) p.freeBridges--; else pay(g, p, COST[kind]); }
+    g.bridges[a.e] = p.id; g.boats[a.e] = kind === 'nave';
+    log(g, { k: kind, p: p.id, at: { kind: 'e', id: a.e } });
+    discover(g, p, a.e);
     if (setup) {
       g.setupVertex = -1; g.setupStep++;
       if (g.setupStep === 2 * g.players.length) { g.current = g.players.length - 1; nextTurn(g); }
@@ -257,10 +277,22 @@ function build(g: Game, p: Player, a: Extract<Action, { t: 'faro' | 'ponte' | 'o
     }
   } else {
     if (setup) fail('Non ancora.');
-    if (!legalOsservatori(g, p.id).includes(a.v)) fail('Serve un tuo faro da ampliare.');
+    if (!legalOsservatori(g, p.id).includes(a.v)) fail('Serve un tuo edificio da ampliare.');
     left('osservatorio'); pay(g, p, COST.osservatorio);
     g.level[a.v] = 2;
     log(g, { k: 'osservatorio', p: p.id, at: { kind: 'v', id: a.v } });
+  }
+}
+
+/** Chi arriva accanto alla nebbia la dirada: riceve 2 risorse di quell'isola e un soffio. */
+function discover(g: Game, p: Player, e: number) {
+  const { a, b } = g.board.edges[e];
+  for (const h of new Set([a, b].flatMap((v) => g.board.vertices[v].hexes))) {
+    if (!g.hidden.includes(h)) continue;
+    g.hidden = g.hidden.filter((x) => x !== h);
+    p.found++; p.breath = Math.min(BREATH_MAX, p.breath + 1);
+    const t = g.board.hexes[h].terrain;
+    log(g, { k: 'scopri', p: p.id, bag: isRes(t) ? take(g, p, { [t]: 2 }) : bag(), at: { kind: 'h', id: h } });
   }
 }
 
@@ -278,6 +310,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
       if (g.phase !== 'roll' || pid !== g.current) fail('Non puoi tirare i dadi adesso.');
       g.dice = [1 + randInt(g, 6), 1 + randInt(g, 6)];
       const sum = g.dice[0] + g.dice[1];
+      g.stats.rolls[sum]++;
       log(g, { k: 'dadi', p: pid, dice: g.dice });
       if (sum !== 7) { produce(g, sum); g.phase = 'main'; break; }
       for (const q of g.players) if (total(q.hand) > g.settings.handLimit) q.mustDiscard = Math.floor(total(q.hand) / 2);
@@ -290,6 +323,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
       if (g.phase !== 'discard' || !p.mustDiscard) fail('Non devi scartare.');
       if (total(b) !== p.mustDiscard) fail(`Devi scartare ${p.mustDiscard} risorse.`);
       pay(g, p, b);
+      g.stats.lost[pid] += total(b);
       p.mustDiscard = 0;
       log(g, { k: 'scarta', p: pid, n: total(b) });
       if (g.players.every((q) => !q.mustDiscard)) g.phase = 'storm';
@@ -297,7 +331,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
     }
     case 'storm': {
       if (g.phase !== 'storm' || pid !== g.current) fail('Non puoi spostare la tempesta adesso.');
-      if (!g.board.hexes[a.hex] || a.hex === g.storm) fail('Scegli un’altra isola.');
+      if (!g.board.hexes[a.hex] || !isLand(g.board, g, a.hex) || a.hex === g.storm) fail('Scegli un’altra isola.');
       moveStorm(g, p, a.hex, a.victim);
       g.phase = g.stormReturn;
       break;
@@ -370,6 +404,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
       if (!has(p.hand, t.give) || !has(q.hand, t.get)) fail('Le risorse non ci sono più.');
       move(p.hand, q.hand, t.give); move(q.hand, p.hand, t.get);
       g.trades = g.trades.filter((x) => x !== t);
+      g.stats.trades[pid]++; g.stats.trades[a.with]++;
       log(g, { k: 'scambio', p: pid, to: a.with });
       break;
     }
@@ -394,6 +429,7 @@ function moveStorm(g: Game, p: Player, hex: number, victim: number) {
   let i = Math.floor(rand(g) * total(q.hand));
   const r = RES.find((x) => (i -= q.hand[x]) < 0)!;
   move(q.hand, p.hand, { [r]: 1 });
+  g.stats.lost[q.id]++;
   // Chi viene colpito si consola con un soffio.
   q.breath = Math.min(BREATH_MAX, q.breath + 1);
   log(g, { k: 'ruba', p: p.id, to: q.id, res: r, only: [p.id, q.id] });
@@ -412,7 +448,8 @@ function playCard(g: Game, p: Player, c: Card, res?: Res[]) {
     if (!has(g.bank, want)) fail('Il deposito non ha queste risorse.');
     take(g, p, want);
   } else if (c === 'maestrale') {
-    if (!legalPonti(g.board, g, p.id).length || used(g, p.id).ponte >= LIMIT.ponte) fail('Non hai dove costruire ponti.');
+    const u = used(g, p.id);
+    if (!(['ponte', 'nave'] as const).some((k) => u[k] < LIMIT[k] && legalLinks(g.board, g, p.id, k).length)) fail('Non hai dove costruire.');
     p.freeBridges += 2;
   } else if (c === 'zefiro') {
     p.breath = Math.min(BREATH_MAX, p.breath + 4);
@@ -428,9 +465,9 @@ function playCard(g: Game, p: Player, c: Card, res?: Res[]) {
 
 /** L'isola dove la tempesta fa più danno agli avversari in testa senza colpire `p`. */
 export function bestStormHex(g: Game, p: number): { hex: number; victim: number } {
-  let best = { hex: g.storm === 0 ? 1 : 0, victim: -1 }, score = -Infinity;
+  let best = { hex: g.storm, victim: -1 }, score = -Infinity;
   g.board.hexes.forEach((h, i) => {
-    if (i === g.storm) return;
+    if (i === g.storm || !isLand(g.board, g, i)) return;
     const w = h.num ? 6 - Math.abs(7 - h.num) : 0;
     let s = 0;
     for (const v of h.v) {
@@ -444,6 +481,12 @@ export function bestStormHex(g: Game, p: number): { hex: number; victim: number 
   });
   return best;
 }
+
+/** La mappa come la vedono i giocatori: le isole nella nebbia non rivelano nulla. */
+export const publicBoard = (g: Game): Board => ({
+  ...g.board, far: undefined,
+  hexes: g.board.hexes.map((h, i) => (g.hidden.includes(i) ? { ...h, terrain: 'ignota', num: 0 } : h)),
+});
 
 /** La partita vista da un giocatore (-1 = spettatore), senza le informazioni segrete degli altri. */
 export function viewFor(g: Game, you: number): View {
@@ -464,7 +507,8 @@ export function viewFor(g: Game, you: number): View {
         id: p.id, name: p.name, color: p.color, bot: p.bot, ready: p.ready, mustDiscard: p.mustDiscard,
         handCount: total(p.hand), cardCount: p.cards.length + p.fresh.length, playedCards: p.playedCards,
         breath: p.breath, points: points(g, p.id, over),
-        bridgesLeft: LIMIT.ponte - u.ponte, farosLeft: LIMIT.faro - u.faro, ossLeft: LIMIT.osservatorio - u.osservatorio,
+        found: p.found,
+        bridgesLeft: LIMIT.ponte - u.ponte, boatsLeft: LIMIT.nave - u.nave, farosLeft: LIMIT.faro - u.faro, ossLeft: LIMIT.osservatorio - u.osservatorio,
       };
     }),
     me: me ? { hand: me.hand, cards: me.cards, fresh: me.fresh, freeBridges: me.freeBridges, cardPlayed: me.cardPlayed, points: points(g, you) } : null,

@@ -21,6 +21,7 @@ export function App() {
   const [table, setTable] = useState<Table | null>(null);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [reacts, setReacts] = useState<Record<string, { id: number; e: number }>>({});
   const board = useRef<Board | null>(null);
   const seq = useRef(0);
 
@@ -36,7 +37,11 @@ export function App() {
         if (m.board) board.current = m.board;
         if (board.current) setTable({ view: m.view, board: board.current, seats: m.seats, order: m.order, gameId: m.gameId, endsAt: m.left === null ? null : Date.now() + m.left });
       } else if (m.t === 'chat') setChat((c) => (c.some((x) => x.id === m.id) ? c : [...c.slice(-99), { id: m.id, from: m.from, color: m.color, text: m.text }]));
-      else if (m.t === 'error') say(m.text);
+      else if (m.t === 'react') {
+        const id = ++seq.current;
+        setReacts((x) => ({ ...x, [m.seat]: { id, e: m.e } }));
+        setTimeout(() => setReacts((x) => { if (x[m.seat]?.id !== id) return x; const { [m.seat]: _gone, ...rest } = x; return rest; }), 3500);
+      } else if (m.t === 'error') say(m.text);
     },
     net(s: NetState, text?: string) { setNet({ s, text }); },
   };
@@ -61,7 +66,7 @@ export function App() {
 
   // Prima di disegnare le schermate: nomi, icone e colori delle risorse dipendono dalla modalità.
   setWorld(table?.view.settings.world ?? lobby?.settings.world);
-  const shared = { prefs, setPrefs, session: session!, lobby: lobby!, me, net, chat, say, leave };
+  const shared = { prefs, setPrefs, session: session!, lobby: lobby!, me, net, chat, reacts, say, leave };
   return (
     <>
       {!session || !lobby

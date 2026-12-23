@@ -1,5 +1,8 @@
 import { useState } from 'preact/hooks';
-import type { Settings } from '../game/types';
+import { useMemo } from 'preact/hooks';
+import { MAPS, type MapId, type Settings } from '../game/types';
+import { islandCount, landShape } from '../game/board';
+import { seaName } from './skin';
 import type { Prefs } from './prefs';
 import { Icon } from './icons';
 
@@ -25,10 +28,24 @@ const TURN_HINT = {
 
 const WORLD_HINT = {
   nembora: 'Ambra, rame, lino, miele e cristallo. Gli obiettivi cambiano a ogni partita.',
-  classica: 'Legno, mattoni, pecore, pietra e grano. Tre obiettivi sempre uguali.',
+  classica: 'Baia del Vespro: legno, mattoni, pecore, pietra e grano. Borghi, strade e castelli sul mare, con tre obiettivi sempre uguali.',
 };
 
-export function MatchSettings({ s, onChange, isHost, inGame }: { s: Settings; onChange: (s: Settings) => void; isHost: boolean; inGame: boolean }) {
+const MAP_NAME: Record<MapId, string> = { casuale: 'Casuale', laguna: 'Laguna', mezzaluna: 'Mezzaluna', trifoglio: 'Trifoglio', stretto: 'Stretto', serpente: 'Serpente' };
+
+/** Sagoma della mappa per il numero di giocatori attuale. */
+function MapPreview({ map, players }: { map: MapId; players: number }) {
+  const cells = useMemo(() => (map === 'casuale' ? [] : [...landShape(map, islandCount(players), { rng: 1 }).values()].map(([q, r]) => [Math.sqrt(3) * (q + r / 2), 1.5 * r])), [map, players]);
+  if (!cells.length) return <svg viewBox="0 0 60 40" aria-hidden="true"><text x="30" y="30" text-anchor="middle" font-size="28" font-weight="600" fill="currentColor">?</text></svg>;
+  const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]), x = Math.min(...xs) - 1.2, y = Math.min(...ys) - 1.2;
+  return (
+    <svg viewBox={`${x} ${y} ${Math.max(...xs) - x + 1.2} ${Math.max(...ys) - y + 1.2}`} aria-hidden="true">
+      {cells.map(([a, b], i) => <polygon key={i} fill="currentColor" points={Array.from({ length: 6 }, (_, k) => { const t = (Math.PI / 180) * (60 * k - 30); return `${a + Math.cos(t) * 0.9},${b + Math.sin(t) * 0.9}`; }).join(' ')} />)}
+    </svg>
+  );
+}
+
+export function MatchSettings({ s, onChange, isHost, inGame, players = 4 }: { s: Settings; onChange: (s: Settings) => void; isHost: boolean; inGame: boolean; players?: number }) {
   const set = (x: Partial<Settings>) => onChange({ ...s, ...x });
   const off = !isHost;
   return (
@@ -36,6 +53,14 @@ export function MatchSettings({ s, onChange, isHost, inGame }: { s: Settings; on
       {off && <p class="nota">Solo chi ospita può cambiare queste regole.</p>}
       {inGame && isHost && <p class="nota">Le modifiche valgono dal prossimo turno.</p>}
       <Choice label="Modalità" off={off || inGame} value={s.world} hint={WORLD_HINT[s.world]} options={[['nembora', 'Nembora'], ['classica', 'Classica']]} onChange={(world) => set({ world })} />
+      <fieldset class="scelta" disabled={off || inGame}>
+        <legend>Mappa</legend>
+        <div class="mappe">
+          {MAPS.map((m) => <label key={m} class={m === s.map ? 'attivo' : ''}><input type="radio" name="Mappa" checked={m === s.map} onChange={() => set({ map: m })} /><MapPreview map={m} players={Math.max(2, players)} />{MAP_NAME[m]}</label>)}
+        </div>
+        <p class="nota">{s.map === 'casuale' ? 'La forma cambia a ogni partita.' : 'La forma è sempre questa, le risorse si mischiano. Cresce con il numero di giocatori.'}</p>
+      </fieldset>
+      <Choice label={`Espansione ${seaName(s.world)}`} off={off || inGame} value={s.sea ? 'si' : 'no'} hint={SEA_HINT[s.world]} options={[['no', 'Senza'], ['si', 'Con']]} onChange={(v) => set({ sea: v === 'si' })} />
       <Choice label="Turni" off={off} value={s.turnMode} hint={TURN_HINT[s.turnMode]} options={[['auto', 'Automatici'], ['classici', 'Classici'], ['simultanei', 'Simultanei']]} onChange={(turnMode) => set({ turnMode })} />
       <Choice label="Tempo per turno" off={off} value={s.timer} options={[[0, 'Libero'], [45, '45 s'], [90, '90 s'], [150, '150 s']]} onChange={(timer) => set({ timer })} />
       <Choice label="Punti per vincere" off={off} value={s.target} options={[[8, '8'], [10, '10'], [12, '12'], [14, '14']]} onChange={(target) => set({ target })} />
@@ -45,6 +70,11 @@ export function MatchSettings({ s, onChange, isHost, inGame }: { s: Settings; on
     </div>
   );
 }
+
+const SEA_HINT = {
+  nembora: 'Aeronavi per attraversare il cielo e scoprire isole nascoste nella nebbia.',
+  classica: 'Navi per attraversare il mare e scoprire isole nascoste nella nebbia.',
+};
 
 export function SettingsSheet(p: { settings: Settings; onSettings: (s: Settings) => void; isHost: boolean; prefs: Prefs; setPrefs: (p: Prefs) => void; onLeave: () => void; onClose: () => void }) {
   const [sure, setSure] = useState(false);

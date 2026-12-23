@@ -12,7 +12,9 @@ La partita gira nella scheda di chi ospita, che va tenuta aperta. Se si ricarica
 
 Dal pannello Impostazioni chi ospita sceglie turni classici, simultanei o automatici (simultanei da 7 giocatori in su), anche a partita iniziata.
 
-Prima di iniziare si sceglie anche la modalità. **Nembora** usa ambra, rame, lino, miele e cristallo e pesca obiettivi diversi a ogni partita. **Classica** usa legno, mattoni, pecore, pietra e grano, con tre obiettivi sempre uguali. Costi e regole sono gli stessi.
+Prima di iniziare si sceglie anche la modalità. **Nembora** usa ambra, rame, lino, miele e cristallo e pesca obiettivi diversi a ogni partita. **Classica** usa legno, mattoni, pecore, pietra e grano, con tre obiettivi sempre uguali. La Classica è ambientata nella Baia del Vespro, con borghi, castelli e strade originali. Costi e regole sono gli stessi.
+
+La mappa può essere casuale o avere una forma fissa (Laguna, Mezzaluna, Trifoglio, Stretto, Serpente) con risorse mischiate. L'espansione, **Oltrevento** in Nembora e **Oltremare** nella Classica, aggiunge navi e isole coperte dalla nebbia: chi le scopre riceve 2 risorse e un soffio.
 
 La musica lo-fi è composta dal codice (`src/ui/music.ts`): nessun brano esterno.
 
