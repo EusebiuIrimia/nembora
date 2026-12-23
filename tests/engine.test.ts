@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { apply, bag, newGame, points, RuleError, total, viewFor, waitingFor } from '../src/game/engine';
+import { botAction, noteOffer, resetBotMemory } from '../src/game/bot';
+import { islandCount, makeBoard } from '../src/game/board';
+import { DEFAULT_SETTINGS, RES, type Game, type Settings } from '../src/game/types';
+
+const make = (n: number, seed: number, s: Partial<Settings> = {}) =>
+  newGame({ players: Array.from({ length: n }, (_, i) => ({ name: 'G' + i, color: i, bot: true })), settings: { ...DEFAULT_SETTINGS, ...s }, seed });
+
+const inGame = (g: Game) => RES.map((r) => g.bank[r] + g.players.reduce((t, p) => t + p.hand[r], 0));
+
+function play(g: Game, max = 40000): Game {
+  resetBotMemory();
+  const stock = inGame(g);
+  for (let i = 0; i < max && g.phase !== 'over'; i++) {
+    let moved = false;
+    for (const p of g.players) {
+      const a = botAction(g, p.id);
+      if (!a) continue;
+      if (a.t === 'offer') noteOffer(g, p.id);
+      g = apply(g, p.id, a); moved = true;
+      if (g.phase === 'over') break;
+    }
+    expect(moved, `fermi in fase ${g.phase}, attesi ${waitingFor(g)}`).toBe(true);
+    expect(inGame(g)).toEqual(stock);
+    for (const p of g.players) expect(Math.min(...RES.map((r) => p.hand[r]))).toBeGreaterThanOrEqual(0);
+  }
+  return g;
+}
+/** Porta la partita alla fine del piazzamento iniziale. */
+function afterSetup(n: number, seed: number, s: Partial<Settings> = {}) {
+  let g = make(n, seed, s);
+  while (g.phase === 'setup') g = apply(g, g.current, botAction(g, g.current)!);
+  return g;
+}
+
+describe('mappa', () => {
+  it.each([2, 3, 4, 5, 6, 7, 8, 9, 10])('per %i giocatori è valida', (n) => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const b = makeBoard({ rng: seed }, n);
+      expect(b.hexes.length).toBe(islandCount(n));
+      // Eulero: una sola massa senza buchi.
+      expect(b.vertices.length - b.edges.length + b.hexes.length).toBe(1);
+      for (const e of b.edges) if (e.hexes.length === 2) {
+        const [x, y] = e.hexes.map((h) => b.hexes[h].num);
+        expect([6, 8].includes(x) && [6, 8].includes(y)).toBe(false);
+      }
+      for (const h of b.hexes) expect(h.num === 0).toBe(h.terrain === 'vortice');
+      expect(new Set(b.docks.map((d) => d.edge)).size).toBe(b.docks.length);
+    }
+  });
+});
+
+describe('partite complete fra bot', () => {
+  it.each([2, 4, 6, 8, 10])('%i giocatori arrivano alla fine', (n) => {
+    for (const turnMode of ['classici', 'simultanei'] as const) for (const seed of [1, 2]) {
+      const g = play(make(n, seed, { turnMode }));
+      expect(g.phase).toBe('over');
+      expect(points(g, g.winner)).toBeGreaterThanOrEqual(g.settings.target);
+    }
+  }, 120000);
+});
+
+describe('regole', () => {
+  it('auto passa ai turni simultanei sopra i 6 giocatori', () => {
+    expect(make(6, 1).simultaneous).toBe(false);
+    expect(make(7, 1).simultaneous).toBe(true);
+  });
+  it('un cambio di modalità vale dal turno successivo', () => {
+    let g = afterSetup(3, 5, { turnMode: 'classici' });
+    g = { ...g, phase: 'main', nextSettings: { ...g.settings, turnMode: 'simultanei' } };
+    expect(g.simultaneous).toBe(false);
+    expect(apply(g, g.current, { t: 'end' }).simultaneous).toBe(true);
+  });
+  it('rifiuta mosse fuori turno e lascia la partita intatta', () => {
+    const g = afterSetup(3, 5), before = JSON.stringify(g);
+    expect(() => apply(g, (g.current + 1) % 3, { t: 'roll' })).toThrow(RuleError);
+    expect(() => apply(g, g.current, { t: 'end' })).toThrow(RuleError);
+    expect(JSON.stringify(g)).toBe(before);
+  });
+  it('rifiuta quantità false arrivate dalla rete', () => {
+    const g = { ...afterSetup(3, 5), phase: 'main' as const };
+    for (const n of [-1, 0.5, NaN, '3']) {
+      expect(() => apply(g, g.current, { t: 'offer', give: bag({ ambra: n as number }), get: bag({ lino: 1 }) })).toThrow(RuleError);
+    }
+    expect(() => apply(g, g.current, { t: 'breath', res: '__proto__' as never })).toThrow(RuleError);
+  });
+  it('lo scambio sposta le risorse solo se entrambi le hanno', () => {
+    let g = structuredClone(afterSetup(3, 5, { turnMode: 'classici' }));
+    g.phase = 'main';
+    const a = g.current, b = (a + 1) % 3;
+    g.players[a].hand = bag({ ambra: 1 }); g.players[b].hand = bag({ lino: 1 });
+    g = apply(g, a, { t: 'offer', give: bag({ ambra: 1 }), get: bag({ lino: 1 }) });
+    const id = g.trades[0].id;
+    expect(() => apply(g, a, { t: 'confirm', id, with: b })).toThrow(RuleError);
+    g = apply(g, b, { t: 'answer', id, yes: true });
+    g = apply(g, a, { t: 'confirm', id, with: b });
+    expect(g.players[a].hand).toEqual(bag({ lino: 1 }));
+    expect(g.players[b].hand).toEqual(bag({ ambra: 1 }));
+  });
+  it('chi non produce riceve un soffio', () => {
+    let g = afterSetup(4, 9);
+    const before = g.players.map((p) => p.breath);
+    while (g.phase === 'roll') g = apply(g, g.current, { t: 'roll' });
+    if (g.phase === 'main') {
+      const producers = new Set(g.log.slice(g.log.findIndex((e) => e.k === 'dadi')).filter((e) => e.k === 'produce').map((e) => e.p));
+      g.players.forEach((p, i) => expect(p.breath).toBe(before[i] + (producers.has(i) ? 0 : 1)));
+    }
+  });
+  it('la vista non svela mani, mazzo o seme degli altri', () => {
+    const g = play(make(4, 3), 60);
+    const v = viewFor(g, 1), txt = JSON.stringify(v);
+    expect(txt).not.toContain('"rng"');
+    expect(txt).not.toContain('"deck"');
+    expect(v.players.every((p) => !('hand' in p) && !('cards' in p))).toBe(true);
+    for (const e of v.log) if (e.only && !e.only.includes(1)) { expect(e.res).toBeUndefined(); expect(e.card).toBeUndefined(); }
+    expect(v.players[2].handCount).toBe(total(g.players[2].hand));
+  });
+});

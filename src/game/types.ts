@@ -1,0 +1,77 @@
+export const RES = ['ambra', 'rame', 'lino', 'miele', 'cristallo'] as const;
+export type Res = (typeof RES)[number];
+export type Bag = Record<Res, number>;
+export type Terrain = Res | 'vortice';
+
+export interface Hex { q: number; r: number; x: number; y: number; terrain: Terrain; num: number; v: number[] }
+export interface Vertex { x: number; y: number; hexes: number[]; edges: number[]; adj: number[]; dock: number }
+export interface Edge { a: number; b: number; x: number; y: number; hexes: number[] }
+/** Uno scalo: `res` null vuol dire cambio 3:1 con qualunque risorsa. */
+export interface Dock { edge: number; res: Res | null }
+export interface Board { hexes: Hex[]; vertices: Vertex[]; edges: Edge[]; docks: Dock[] }
+
+export const CARDS = ['scirocco', 'maestrale', 'levante', 'zefiro', 'reliquia'] as const;
+export type Card = (typeof CARDS)[number];
+export const OBJECTIVES = ['rotta', 'esploratore', 'venti', 'scali', 'costa', 'astronomo'] as const;
+export type Objective = (typeof OBJECTIVES)[number];
+
+export type TurnMode = 'classici' | 'simultanei' | 'auto';
+export interface Settings {
+  turnMode: TurnMode;
+  /** Secondi per turno; 0 = nessun limite. */
+  timer: number;
+  target: number;
+  handLimit: number;
+  objectives: number;
+  botLevel: 'tranquillo' | 'esperto';
+}
+export const DEFAULT_SETTINGS: Settings = {
+  turnMode: 'auto', timer: 90, target: 10, handLimit: 8, objectives: 3, botLevel: 'esperto',
+};
+
+export interface Player {
+  id: number; name: string; color: number; bot: boolean;
+  hand: Bag; cards: Card[]; fresh: Card[]; playedCards: number; cardPlayed: boolean;
+  breath: number; freeBridges: number; ready: boolean; mustDiscard: number;
+}
+export interface Trade { id: number; from: number; give: Bag; get: Bag; yes: number[]; no: number[] }
+export type Phase = 'setup' | 'roll' | 'discard' | 'storm' | 'main' | 'over';
+
+export interface LogEntry {
+  id: number; k: string; p?: number; to?: number; n?: number; dice?: [number, number];
+  bag?: Partial<Bag>; res?: Res; card?: Card; obj?: Objective;
+  /** Se presente, i dettagli `res` e `card` li vedono solo questi giocatori. */
+  only?: number[];
+}
+
+export interface Game {
+  board: Board; settings: Settings; nextSettings: Settings | null; simultaneous: boolean;
+  players: Player[]; phase: Phase; current: number; round: number;
+  setupStep: number; setupVertex: number;
+  storm: number; stormReturn: Phase;
+  /** Per vertice: -1 libero, altrimenti il giocatore. */
+  owner: number[]; level: number[]; bridges: number[];
+  bank: Bag; deck: Card[]; dice: [number, number] | null;
+  objectives: { id: Objective; holder: number; value: number }[];
+  trades: Trade[]; nextId: number; log: LogEntry[]; winner: number; rng: number;
+}
+
+export type Action =
+  | { t: 'faro'; v: number } | { t: 'ponte'; e: number } | { t: 'osservatorio'; v: number }
+  | { t: 'roll' } | { t: 'end' } | { t: 'unready' }
+  | { t: 'discard'; bag: Bag } | { t: 'storm'; hex: number; victim: number }
+  | { t: 'buy' } | { t: 'card'; card: Card; res?: Res[] }
+  | { t: 'breath'; res: Res } | { t: 'bank'; give: Res; get: Res }
+  | { t: 'offer'; give: Bag; get: Bag } | { t: 'answer'; id: number; yes: boolean }
+  | { t: 'confirm'; id: number; with: number } | { t: 'cancel'; id: number };
+
+/** Quello che un giocatore può vedere: le mani altrui restano solo conteggi. */
+export interface PlayerView {
+  id: number; name: string; color: number; bot: boolean; ready: boolean; mustDiscard: number;
+  handCount: number; cardCount: number; playedCards: number; breath: number; points: number;
+  bridgesLeft: number; farosLeft: number; ossLeft: number;
+}
+export interface View extends Omit<Game, 'board' | 'players' | 'deck' | 'rng'> {
+  you: number; deckCount: number; players: PlayerView[];
+  me: { hand: Bag; cards: Card[]; fresh: Card[]; freeBridges: number; cardPlayed: boolean; points: number } | null;
+}

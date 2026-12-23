@@ -1,0 +1,188 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Hex, Terrain } from '../game/types';
+import { rand, type HasRng } from '../game/rng';
+
+/** Distanza fra il centro di un'isola e i suoi vertici, in unità 3D. */
+export const S = 2;
+export const TOP = 0;
+
+type G = THREE.BufferGeometry;
+const C = new THREE.Color();
+
+/** Colora una geometria per vertice, con una leggera variazione per faccia che dà l'aspetto dipinto. */
+export function paint(g: G, color: string, vary = 0, r: () => number = Math.random): G {
+  const f = g.index ? g.toNonIndexed() : g;
+  const n = f.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 3) {
+    C.set(color).offsetHSL((r() - 0.5) * vary * 0.25, 0, (r() - 0.5) * vary);
+    for (let j = 0; j < 3; j++) C.toArray(a, (i + j) * 3);
+  }
+  f.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  f.deleteAttribute('uv');
+  f.computeVertexNormals();
+  return f;
+}
+const at = (g: G, x: number, y: number, z: number, ry = 0, s = 1) => g.scale(s, s, s).rotateY(ry).translate(x, y, z);
+const merge = (parts: G[]) => mergeGeometries(parts)!;
+
+const GROUND: Record<Terrain, [string, string]> = {
+  ambra: ['#8fa83a', '#7a5138'], rame: ['#d8875a', '#8a4a34'], lino: ['#9ed08a', '#7d6248'],
+  miele: ['#f3c94f', '#8d6236'], cristallo: ['#dfe9fb', '#66719c'], vortice: ['#a7a294', '#645f63'],
+};
+
+/** Roccia sospesa: bordo esagonale irregolare che si assottiglia verso il basso. */
+function rock(t: Terrain, r: () => number): G[] {
+  const [grass, stone] = GROUND[t], R = S * 0.86, pos: number[] = [], top: number[] = [];
+  const N = 18, rim: THREE.Vector3[][] = [];
+  const depth = 1.5 + r() * 0.7;
+  const layers = [[1, 0], [1.02, -0.16], [0.84, -0.5], [0.52, -depth * 0.66], [0.2, -depth]];
+  layers.forEach(([k, y], l) => {
+    const ring: THREE.Vector3[] = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2 + Math.PI / 6;
+      // Distanza dal centro al bordo dell'esagono in questa direzione, smussata.
+      const m = ((a - Math.PI / 6) % (Math.PI / 3)) - Math.PI / 6;
+      const hexR = (Math.cos(Math.PI / 6) / Math.cos(m)) * 0.75 + 0.25 * 0.95;
+      const q = R * hexR * k * (1 + (r() - 0.5) * (l < 2 ? 0.035 : 0.26));
+      ring.push(new THREE.Vector3(Math.cos(a) * q, y + (l > 1 ? (r() - 0.5) * 0.28 : 0), Math.sin(a) * q));
+    }
+    rim.push(ring);
+  });
+  const tri = (o: number[], ...v: THREE.Vector3[]) => v.forEach((p) => o.push(p.x, p.y, p.z));
+  const mid = new THREE.Vector3(0, 0.06, 0);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    tri(top, mid, rim[0][j], rim[0][i]);
+    tri(top, rim[0][i], rim[0][j], rim[1][j]); tri(top, rim[0][i], rim[1][j], rim[1][i]);
+    for (let l = 1; l < rim.length - 1; l++) { tri(pos, rim[l][i], rim[l][j], rim[l + 1][j]); tri(pos, rim[l][i], rim[l + 1][j], rim[l + 1][i]); }
+    tri(pos, rim.at(-1)![i], rim.at(-1)![j], new THREE.Vector3(0, -depth - 0.45, 0));
+  }
+  const geo = (p: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g; };
+  return [paint(geo(top), grass, 0.05, r), paint(geo(pos), stone, 0.1, r)];
+}
+
+const cone = (r: number, h: number, n = 7) => new THREE.ConeGeometry(r, h, n).translate(0, h / 2, 0);
+const cyl = (a: number, b: number, h: number, n = 8) => new THREE.CylinderGeometry(a, b, h, n).translate(0, h / 2, 0);
+
+/** Punti sparsi sull'isola, lasciando libero il centro per il numero. */
+function scatter(n: number, r: () => number, min = 0.72, max = 1.42, gap = 0.34): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = 0; k < n * 30 && out.length < n; k++) {
+    const a = r() * Math.PI * 2, d = min + r() * (max - min), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (out.every(([u, v]) => Math.hypot(u - x, v - z) > gap)) out.push([x, z]);
+  }
+  return out;
+}
+
+const PROPS: Record<Terrain, (r: () => number) => G[]> = {
+  ambra: (r) => scatter(13, r).flatMap(([x, z]) => {
+    const s = 0.75 + r() * 0.6, c = ['#f2952b', '#e2701f', '#f7b63c'][Math.floor(r() * 3)];
+    return [
+      at(paint(cyl(0.035, 0.055, 0.3, 5), '#6b4128'), x, 0, z, 0, s),
+      at(paint(new THREE.IcosahedronGeometry(0.21, 0).scale(1, 1.15, 1).translate(0, 0.44, 0), c, 0.09, r), x, 0, z, r() * 6, s),
+      at(paint(new THREE.IcosahedronGeometry(0.14, 0).translate(0.08, 0.64, 0.03), c, 0.09, r), x, 0, z, r() * 6, s),
+    ];
+  }),
+  rame: (r) => [
+    ...scatter(5, r, 0.9, 1.25, 0.6).flatMap(([x, z]) => {
+      const s = 0.8 + r() * 0.5, a = r() * 6;
+      return [0, 1, 2].map((i) => at(paint(cyl(0.3 - i * 0.09, 0.36 - i * 0.09, 0.2, 6).translate(0, i * 0.2, 0), ['#b5573a', '#cf7146', '#e79461'][i], 0.05, r), x, 0, z, a + i, s));
+    }),
+    ...scatter(8, r, 0.75, 1.45, 0.25).map(([x, z]) => at(paint(new THREE.DodecahedronGeometry(0.09, 0), r() < 0.5 ? '#3fae96' : '#f0a070', 0.08, r), x, 0.06, z, r() * 6, 0.8 + r() * 0.7)),
+  ],
+  lino: (r) => scatter(58, r, 0.68, 1.48, 0.13).flatMap(([x, z]) => {
+    const h = 0.2 + r() * 0.12;
+    return [at(paint(cyl(0.012, 0.018, h, 3), '#4f9a58'), x, 0, z),
+      at(paint(new THREE.OctahedronGeometry(0.06, 0).scale(1, 0.7, 1), r() < 0.8 ? '#5f8df5' : '#c9dcff', 0.08, r), x, h + 0.02, z, r() * 6)];
+  }),
+  miele: (r) => [
+    ...scatter(5, r, 0.88, 1.2, 0.62).flatMap(([x, z]) => {
+      const s = 0.85 + r() * 0.4;
+      return [0.2, 0.22, 0.18, 0.11].map((q, i) => at(paint(new THREE.SphereGeometry(q, 9, 5).scale(1, 0.5, 1).translate(0, 0.09 + i * 0.12, 0), i % 2 ? '#e9a22c' : '#d1851b', 0.04, r), x, 0, z, 0, s))
+        .concat(at(paint(new THREE.CircleGeometry(0.05, 8).translate(0, 0.13, 0.225), '#4a2b10'), x, 0, z, Math.atan2(-x, -z), s));
+    }),
+    ...scatter(26, r, 0.7, 1.48, 0.15).map(([x, z]) => at(paint(new THREE.OctahedronGeometry(0.05, 0), r() < 0.5 ? '#ffffff' : '#f2743c', 0.05, r), x, 0.06, z)),
+  ],
+  cristallo: (r) => [
+    ...scatter(4, r, 1.0, 1.2, 0.75).flatMap(([x, z]) => {
+      const h = 0.75 + r() * 0.5, a = r() * 6;
+      return [at(paint(cone(0.4, h, 6), '#7f8cbc', 0.08, r), x, -0.02, z, a), at(paint(cone(0.19, h * 0.46, 6), '#ffffff', 0.03, r), x, h * 0.56, z, a)];
+    }),
+    ...scatter(11, r, 0.72, 1.45, 0.25).map(([x, z]) => at(
+      paint(new THREE.OctahedronGeometry(0.1, 0).scale(1, 2.5, 1).rotateZ((r() - 0.5) * 0.7), ['#6fe3f2', '#b48cff', '#8fb6ff'][Math.floor(r() * 3)], 0.12, r), x, 0.14, z, r() * 6, 0.7 + r() * 0.8)),
+  ],
+  vortice: (r) => Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * Math.PI * 2, h = i % 4 === 3 ? 0.2 : 0.55 + r() * 0.4;
+    return at(paint(new THREE.BoxGeometry(0.2, h, 0.16).translate(0, h / 2, 0).rotateZ((r() - 0.5) * 0.16), '#c9c3b2', 0.07, r), Math.cos(a) * 1.12, 0, Math.sin(a) * 1.12, -a);
+  }),
+};
+
+export function islandGeometry(h: Hex, i: number): G {
+  const s: HasRng = { rng: i * 7919 + h.q * 131 + h.r * 17 + 5 }, r = () => rand(s);
+  return merge([...rock(h.terrain, r), ...PROPS[h.terrain](r)]);
+}
+
+/** Pietra sospesa su cui sorgono fari e osservatori. */
+export const stoneGeometry = () => merge([
+  paint(new THREE.CylinderGeometry(0.27, 0.23, 0.1, 9), '#cfc7b4', 0.06),
+  paint(new THREE.ConeGeometry(0.22, 0.42, 7).rotateX(Math.PI).translate(0, -0.25, 0), '#8d8379', 0.08),
+]);
+
+export function faroGeometry(color: string): G {
+  const w = '#fff6e4';
+  return merge([
+    paint(cyl(0.21, 0.24, 0.1, 10), '#a89d8a', 0.04),
+    ...[0, 1, 2, 3].map((i) => paint(cyl(0.165 - i * 0.02, 0.185 - i * 0.02, 0.16, 10).translate(0, 0.1 + i * 0.16, 0), i % 2 ? w : color, 0.02)),
+    paint(cyl(0.16, 0.13, 0.04, 10).translate(0, 0.74, 0), '#3b3f52'),
+    paint(cone(0.15, 0.16, 10).translate(0, 0.92, 0), color, 0.03),
+  ]);
+}
+export function osservatorioGeometry(color: string): G {
+  return merge([
+    paint(cyl(0.32, 0.35, 0.12, 12), '#a89d8a', 0.04),
+    paint(cyl(0.27, 0.3, 0.42, 12).translate(0, 0.12, 0), '#fff6e4', 0.02),
+    paint(cyl(0.31, 0.31, 0.08, 12).translate(0, 0.54, 0), color),
+    paint(new THREE.SphereGeometry(0.29, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.62, 0), color, 0.04),
+    paint(cyl(0.055, 0.075, 0.5, 8).rotateX(0.85).translate(0, 0.72, 0.06), '#e9c46a', 0.03),
+    paint(new THREE.TorusGeometry(0.42, 0.022, 6, 28).rotateX(1.25).translate(0, 0.78, 0), '#e9c46a'),
+  ]);
+}
+/** Lampada: geometria a parte perché brilla di luce propria. */
+export const lampGeometry = () => new THREE.CylinderGeometry(0.085, 0.085, 0.14, 8).translate(0, 0.85, 0);
+
+/** Ponte sospeso ad arco, lungo l'asse X e centrato nell'origine. */
+export function ponteGeometry(color: string): G {
+  const L = S - 0.42, parts: G[] = [], n = 9;
+  const y = (t: number) => 0.13 + Math.sin(t * Math.PI) * 0.13;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, slope = Math.cos(t * Math.PI) * 0.13 * Math.PI / L;
+    parts.push(paint(new THREE.BoxGeometry(L / n - 0.025, 0.05, 0.27).rotateZ(Math.atan(slope)).translate((t - 0.5) * L, y(t), 0), color, 0.05));
+  }
+  for (const z of [-0.14, 0.14]) {
+    const pts = Array.from({ length: 9 }, (_, i) => new THREE.Vector3((i / 8 - 0.5) * L, y(i / 8) + 0.15, z));
+    parts.push(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.02, 5), color, 0.02));
+    for (const t of [0, 0.5, 1]) parts.push(paint(cyl(0.024, 0.024, 0.2, 5).translate((t - 0.5) * L, y(t) - 0.02, z), '#fff6e4'));
+  }
+  return merge(parts);
+}
+
+/** Mongolfiera degli scali commerciali. */
+export function balloonGeometry(color: string): G {
+  const parts: G[] = [];
+  for (let i = 0; i < 10; i++) {
+    parts.push(paint(new THREE.SphereGeometry(0.42, 2, 10, (i / 10) * Math.PI * 2, Math.PI / 5).scale(1, 1.12, 1).translate(0, 1.0, 0), i % 2 ? '#fff6e4' : color, 0.015));
+  }
+  parts.push(paint(new THREE.BoxGeometry(0.2, 0.14, 0.2).translate(0, 0.22, 0), '#9a6a3c', 0.05));
+  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) parts.push(paint(cyl(0.008, 0.008, 0.34, 3).translate(x * 0.09, 0.28, z * 0.09), '#6b4128'));
+  return merge(parts);
+}
+
+export function stormGeometry(): G {
+  const parts: G[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i * 2.4, d = 0.12 + (i / 16) * 0.85, s = 0.42 - (i / 16) * 0.2;
+    parts.push(paint(new THREE.IcosahedronGeometry(s, 1).scale(1, 0.72, 1).translate(Math.cos(a) * d, Math.sin(i * 1.7) * 0.1, Math.sin(a) * d), i % 3 ? '#4a4668' : '#6b6590', 0.05));
+  }
+  return merge(parts);
+}
