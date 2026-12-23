@@ -1,8 +1,8 @@
 import { RES, type Board, type MapId, type Edge, type Hex, type Res, type Terrain, type Vertex } from './types';
 import { rand, randInt, shuffle, type HasRng } from './rng';
 
-/** Isole per numero di giocatori: circa 5 a testa quando si è in tanti, un po' di più in pochi. */
-const SIZE: Record<number, number> = { 2: 16, 3: 19, 4: 23, 5: 28, 6: 32, 7: 37, 8: 42, 9: 47, 10: 52 };
+/** Isole per numero di giocatori: circa 7,5 a testa, così resta spazio per crescere anche in tanti. */
+const SIZE: Record<number, number> = { 2: 19, 3: 25, 4: 32, 5: 39, 6: 46, 7: 53, 8: 60, 9: 67, 10: 75 };
 export const islandCount = (players: number) => SIZE[Math.min(10, Math.max(2, players))];
 
 const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
@@ -87,7 +87,7 @@ function farIsles(s: HasRng, main: Map<string, Cell>, players: number) {
     const a = turn + (i / count) * Math.PI * 2 + (rand(s) - 0.5) * 0.5, taken = [...isles.values()];
     const free = (c: Cell) => !isles.has(key(...c)) && (!taken.length || from(c, taken) >= 2);
     const angle = (c: Cell) => { const p = center(...c); return Math.abs(Math.atan2(Math.sin(Math.atan2(p.y, p.x) - a), Math.cos(Math.atan2(p.y, p.x) - a))); };
-    const seed = room.filter(free).sort((x, y) => angle(x) + (from(x, land) === 2 ? 0.12 : 0) - angle(y) - (from(y, land) === 2 ? 0.12 : 0))[0];
+    const seed = room.filter(free).sort((x, y) => angle(x) + (from(x, land) === 3 ? 0.35 : 0) - angle(y) - (from(y, land) === 3 ? 0.35 : 0))[0];
     if (!seed) continue;
     const isle = [seed], size = 2 + randInt(s, 2);
     for (const c of shuffle(s, room.filter((c) => free(c) && hexDist(c, seed) === 1))) if (isle.length < size) isle.push(c);

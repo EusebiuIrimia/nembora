@@ -50,7 +50,12 @@ export interface Player {
 }
 /** Numeri per il riassunto finale; gli elenchi sono per giocatore. */
 export interface Stats { rolls: number[]; made: number[]; lost: number[]; trades: number[] }
-export interface Trade { id: number; from: number; give: Bag; get: Bag; yes: number[]; no: number[] }
+export interface Trade { id: number; from: number; give: Bag; get: Bag; yes: number[]; no: number[];
+  /** Chi non ha le risorse richieste: rifiuta da solo, e torna in gioco se le ottiene. */
+  auto: number[];
+  /** Solo nella vista: nessuno può più accettare. */
+  dead?: boolean;
+}
 export type Phase = 'setup' | 'roll' | 'discard' | 'storm' | 'main' | 'over';
 
 export interface LogEntry {

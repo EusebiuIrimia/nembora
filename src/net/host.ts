@@ -18,6 +18,7 @@ const upgrade = (g: Game): Game => {
   return {
     ...g, boats: g.boats ?? g.bridges.map(() => false), hidden: g.hidden ?? [], stats: g.stats ?? { rolls: Array(13).fill(0), made: zero(), lost: zero(), trades: zero() },
     settings: { ...DEFAULT_SETTINGS, ...g.settings }, players: g.players.map((p) => ({ ...p, found: p.found ?? 0 })),
+    trades: g.trades.map((t) => ({ ...t, auto: t.auto ?? [] })),
   };
 };
 

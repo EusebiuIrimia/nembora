@@ -62,7 +62,9 @@ try {
     const all = s.hits.map((h) => h.position.clone().project(s.camera)).map((v) => [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]);
     return all.find(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS') ?? null;
   });
+  let advised = false;
   const step = async (p) => {
+    if (!advised && await p.locator('.consiglio button.primario').count()) { advised = true; await shot(p, '7-consiglio'); }
     const st = await p.textContent('.stato p').catch(() => '');
     if (/^Scegli dove posare|^Ora scegli|^Scegli dove spostare/.test(st)) {
       const at = await pickOne(p); if (at) await p.mouse.click(...at);
@@ -107,6 +109,8 @@ try {
   await host.waitForTimeout(500);
   await shot(host, '6-simultanei');
 
+  await run(async () => advised, 20000);
+  ok(advised, 'il gioco suggerisce uno scambio quando manca qualcosa');
   await guest.reload();
   await guest.click('text=Entra nella partita');
   await guest.waitForSelector('.gioco canvas', { timeout: 20000 });

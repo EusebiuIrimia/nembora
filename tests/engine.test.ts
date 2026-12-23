@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { apply, bag, isLand, newGame, points, publicBoard, RuleError, total, viewFor, waitingFor } from '../src/game/engine';
 import { botAction, noteOffer, resetBotMemory } from '../src/game/bot';
+import { waysToGet } from '../src/game/suggest';
 import { islandCount, makeBoard } from '../src/game/board';
 import { DEFAULT_SETTINGS, isRes, MAPS, RES, type Game, type Settings } from '../src/game/types';
 
@@ -179,6 +180,55 @@ describe('mappe fisse ed espansione', () => {
       expect(isLand(g.board, g, h)).toBe(false);
       expect(() => apply({ ...g, phase: 'storm' }, g.current, { t: 'storm', hex: h, victim: -1 })).toThrow(RuleError);
     }
-    expect(b.far).toBeUndefined();
+  });
+});
+
+describe('scambi e isole ricche', () => {
+  it('chi non ha la risorsa rifiuta da solo, e rientra se la ottiene', () => {
+    let g = structuredClone(afterSetup(3, 5, { turnMode: 'classici' }));
+    g.phase = 'main';
+    const a = g.current, [b, c] = [(a + 1) % 3, (a + 2) % 3];
+    g.players[a].hand = bag({ ambra: 2, miele: 1 }); g.players[b].hand = bag(); g.players[c].hand = bag({ lino: 1 });
+    g = apply(g, a, { t: 'offer', give: bag({ ambra: 1 }), get: bag({ lino: 1 }) });
+    expect(g.trades[0].auto).toEqual([b]);
+    // Chi propone non viene a sapere chi non ha la risorsa.
+    expect(viewFor(g, a).trades[0]).toMatchObject({ auto: [], no: [], dead: false });
+    expect(viewFor(g, b).trades[0].auto).toEqual([b]);
+    g = apply(g, c, { t: 'answer', id: g.trades[0].id, yes: false });
+    expect(viewFor(g, a).trades[0].dead).toBe(true);
+    g.players[b].hand = bag({ lino: 1 });
+    g = apply(g, b, { t: 'answer', id: g.trades[0].id, yes: true });
+    expect(g.trades[0]).toMatchObject({ auto: [], yes: [b] });
+  });
+  it('un edificio su un’isola lontana raccoglie una risorsa in più', () => {
+    const g = structuredClone(afterSetup(3, 4, { sea: true })), h = g.board.far![0], hex = g.board.hexes[h], t = hex.terrain as 'ambra';
+    g.hidden = []; g.owner.fill(-1); g.owner[hex.v[0]] = 0; g.level[hex.v[0]] = 1;
+    for (let k = 0; k < 400; k++) {
+      const r = apply({ ...g, rng: k * 977 }, g.current, { t: 'roll' });
+      if (r.dice![0] + r.dice![1] !== hex.num) continue;
+      const got = r.log.filter((e) => e.k === 'produce' && e.p === 0).at(-1)!.bag![t]!;
+      const same = g.board.vertices[hex.v[0]].hexes.filter((x) => g.board.hexes[x].terrain === t && g.board.hexes[x].num === hex.num).length;
+      expect(got).toBe(2 * same);
+      return;
+    }
+    throw new Error('numero mai uscito');
+  });
+});
+
+describe('scambio suggerito', () => {
+  const rates = bag({ ambra: 4, rame: 3, lino: 4, miele: 4, cristallo: 4 }), bank = bag({ ambra: 9, rame: 9, lino: 9, miele: 9, cristallo: 9 });
+  const faro = { ambra: 1, rame: 1, miele: 1 };
+  it('cede solo ciò che non serve alla costruzione', () => {
+    const w = waysToGet(bag({ ambra: 1, rame: 1, lino: 2 }), faro, rates, bank, 0);
+    expect(w).toEqual([{ kind: 'offerta', give: bag({ lino: 1 }), get: bag({ miele: 1 }) }]);
+  });
+  it('propone soffi e deposito quando bastano', () => {
+    const w = waysToGet(bag({ ambra: 1, rame: 4 }), faro, rates, bank, 3);
+    expect(w.map((x) => x.kind)).toEqual(['soffio', 'deposito', 'offerta']);
+    expect(w[1]).toMatchObject({ give: 'rame', n: 3, get: 'miele' });
+  });
+  it('tace se non manca nulla o non c’è niente da cedere', () => {
+    expect(waysToGet(bag(faro), faro, rates, bank, 3)).toEqual([]);
+    expect(waysToGet(bag({ ambra: 1 }), faro, rates, bank, 0)).toEqual([]);
   });
 });

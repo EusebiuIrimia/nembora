@@ -14,9 +14,9 @@ Dal pannello Impostazioni chi ospita sceglie turni classici, simultanei o automa
 
 Prima di iniziare si sceglie anche la modalità. **Nembora** usa ambra, rame, lino, miele e cristallo e pesca obiettivi diversi a ogni partita. **Classica** usa legno, mattoni, pecore, pietra e grano, con tre obiettivi sempre uguali. La Classica è ambientata nella Baia del Vespro, con borghi, castelli e strade originali. Costi e regole sono gli stessi.
 
-La mappa può essere casuale o avere una forma fissa (Laguna, Mezzaluna, Trifoglio, Stretto, Serpente) con risorse mischiate. L'espansione, **Oltrevento** in Nembora e **Oltremare** nella Classica, aggiunge navi e isole coperte dalla nebbia: chi le scopre riceve 2 risorse e un soffio.
+La mappa può essere casuale o avere una forma fissa (Laguna, Mezzaluna, Trifoglio, Stretto, Serpente) con risorse mischiate. L'espansione, **Oltrevento** in Nembora e **Oltremare** nella Classica, aggiunge navi e isole coperte dalla nebbia: chi le scopre riceve 2 risorse e un soffio, e ogni edificio vi raccoglie 1 risorsa in più.
 
-La musica lo-fi è composta dal codice (`src/ui/music.ts`): nessun brano esterno.
+La musica lo-fi è composta dal codice (`src/ui/music.ts`): nessun brano esterno. Accelera quando qualcuno arriva all'80% dei punti visibili necessari.
 
 ## Collegamento
 

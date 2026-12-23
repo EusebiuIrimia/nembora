@@ -1,4 +1,4 @@
-import { CARDS, isRes, OBJECTIVES, RES, type Action, type Bag, type Board, type Card, type Game, type LogEntry, type Objective, type Player, type Res, type Settings, type View } from './types';
+import { CARDS, isRes, OBJECTIVES, RES, type Action, type Bag, type Board, type Card, type Game, type LogEntry, type Objective, type Player, type Res, type Settings, type Trade, type View } from './types';
 import { makeBoard } from './board';
 import { rand, randInt, shuffle } from './rng';
 
@@ -11,7 +11,7 @@ export const has = (b: Bag, c: Partial<Bag>) => RES.every((r) => b[r] >= (c[r] ?
 
 export const COST = {
   ponte: { ambra: 1, lino: 1 },
-  nave: { ambra: 1, rame: 1 },
+  nave: { ambra: 1 },
   faro: { ambra: 1, rame: 1, miele: 1 },
   osservatorio: { cristallo: 2, rame: 2 },
   vento: { cristallo: 1, miele: 1 },
@@ -189,11 +189,14 @@ function cleanBag(b: unknown): Bag {
 }
 const cleanRes = (r: unknown): Res => (RES.includes(r as Res) ? (r as Res) : fail('Risorsa non valida.'));
 
+/** Le isole lontane sono ricche: ogni edificio vi raccoglie una risorsa in più. */
+export const richness = (b: Board, h: number) => (b.far?.includes(h) ? 1 : 0);
+
 function produce(g: Game, sum: number) {
   const want = g.players.map(() => bag());
   g.board.hexes.forEach((h, i) => {
     if (h.num !== sum || i === g.storm || !isRes(h.terrain) || g.hidden.includes(i)) return;
-    for (const v of h.v) if (g.owner[v] >= 0) want[g.owner[v]][h.terrain] += g.level[v];
+    for (const v of h.v) if (g.owner[v] >= 0) want[g.owner[v]][h.terrain] += g.level[v] + richness(g.board, i);
   });
   // Se il deposito non basta per tutti, si parte da chi ha tirato.
   for (let i = 0; i < g.players.length; i++) {
@@ -385,7 +388,7 @@ export function apply(prev: Game, pid: number, a: Action): Game {
       if (RES.some((r) => give[r] && get[r])) fail('Non puoi dare e chiedere la stessa risorsa.');
       if (!has(p.hand, give)) fail('Non hai abbastanza risorse.');
       if (g.trades.filter((t) => t.from === pid).length >= 2) fail('Hai già due offerte aperte.');
-      g.trades.push({ id: g.nextId++, from: pid, give, get, yes: [], no: [] });
+      g.trades.push({ id: g.nextId++, from: pid, give, get, yes: [], no: [], auto: [] });
       break;
     }
     case 'answer': {
@@ -413,12 +416,22 @@ export function apply(prev: Game, pid: number, a: Action): Game {
       break;
     default: fail('Azione sconosciuta.');
   }
+  refreshTrades(g);
   if (g.phase !== 'setup' && g.phase !== 'over') {
     refreshObjectives(g);
     if (!g.simultaneous && g.phase === 'main') checkWin(g, g.current);
   }
   return g;
 }
+
+/** Dopo ogni mossa si ricontrolla chi può davvero accettare, così nessuno deve rifiutare a mano. */
+function refreshTrades(g: Game) {
+  for (const t of g.trades) {
+    t.auto = g.players.filter((q) => q.id !== t.from && !has(q.hand, t.get)).map((q) => q.id);
+    t.yes = t.yes.filter((q) => !t.auto.includes(q));
+  }
+}
+export const tradeDead = (g: Pick<Game, 'players'>, t: Trade) => !t.yes.length && new Set([...t.no, ...t.auto]).size >= g.players.length - 1;
 
 function moveStorm(g: Game, p: Player, hex: number, victim: number) {
   g.storm = hex;
@@ -484,7 +497,8 @@ export function bestStormHex(g: Game, p: number): { hex: number; victim: number 
 
 /** La mappa come la vedono i giocatori: le isole nella nebbia non rivelano nulla. */
 export const publicBoard = (g: Game): Board => ({
-  ...g.board, far: undefined,
+  // Le isole scoperte restano segnate come ricche; quelle nella nebbia si vedono comunque.
+  ...g.board,
   hexes: g.board.hexes.map((h, i) => (g.hidden.includes(i) ? { ...h, terrain: 'ignota', num: 0 } : h)),
 });
 
@@ -500,6 +514,8 @@ export function viewFor(g: Game, you: number): View {
       const { res: _x, card: _c, ...open } = e;
       return open;
     }),
+    // Chi ha rifiutato, e chi non ha le risorse, resta affar suo.
+    trades: g.trades.map((t) => ({ ...t, no: t.no.filter((q) => q === you), auto: t.auto.filter((q) => q === you), dead: tradeDead(g, t) })),
     you, deckCount: deck.length,
     players: players.map((p) => {
       const u = used(g, p.id);

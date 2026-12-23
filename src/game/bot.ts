@@ -1,5 +1,5 @@
 import { isRes, RES, type Action, type Bag, type Game, type Player, type Res, type Trade } from './types';
-import { bag, bestStormHex, BREATH_COST, canAct, COST, has, legalFari, legalOsservatori, legalLinks, LIMIT, linkKind, rate, total, used } from './engine';
+import { bag, bestStormHex, BREATH_COST, canAct, COST, has, legalFari, legalOsservatori, legalLinks, LIMIT, linkKind, rate, richness, total, tradeDead, used } from './engine';
 import { pips } from './board';
 
 type Goal = 'osservatorio' | 'faro' | 'ponte' | 'nave' | 'vento';
@@ -10,7 +10,7 @@ function income(g: Game, p: number): Bag {
     if (o !== p) return;
     for (const h of g.board.vertices[v].hexes) {
       const x = g.board.hexes[h];
-      if (isRes(x.terrain)) b[x.terrain] += pips(x.num) * g.level[v];
+      if (isRes(x.terrain)) b[x.terrain] += pips(x.num) * (g.level[v] + richness(g.board, h));
     }
   });
   return b;
@@ -24,9 +24,9 @@ function spotValue(g: Game, p: number, v: number, inc: Bag): number {
   for (const h of vx.hexes) {
     const x = g.board.hexes[h];
     // Della nebbia un bot sa quanto un giocatore: cioè niente, ma scoprire conviene.
-    if (g.hidden.includes(h)) { s += 4; continue; }
+    if (g.hidden.includes(h)) { s += 6; continue; }
     if (!isRes(x.terrain)) continue;
-    s += pips(x.num) * (inc[x.terrain] === 0 ? 1.5 : 1);
+    s += pips(x.num) * (1 + richness(g.board, h)) * (inc[x.terrain] === 0 ? 1.5 : 1);
     if (!seen.has(x.terrain)) s += 0.8;
     seen.add(x.terrain);
   }
@@ -40,25 +40,39 @@ const maxBy = <T>(a: T[], f: (x: T) => number): T | undefined => {
   return best;
 };
 
+/** Solo per le prove di bilanciamento: 0 o 1 fa ignorare le navi ai giocatori pari o dispari. */
+let landlubber = -1;
+export const setLandlubbers = (parity: number) => { landlubber = parity; };
+
 /** Il collegamento che avvicina di più a un buon incrocio libero, guardando qualche passo avanti. */
-function bestBridge(g: Game, p: number): { e: number; kind: 'ponte' | 'nave'; score: number } | null {
+function bestBridge(g: Game, p: number, explore = landlubber !== p % 2): { e: number; kind: 'ponte' | 'nave'; score: number } | null {
   const inc = income(g, p), { vertices, edges, hexes } = g.board, u = used(g, p);
   const solid = (v: number) => vertices[v].hexes.some((h) => hexes[h].terrain !== 'mare');
   const free = (v: number) => g.owner[v] < 0 && solid(v) && vertices[v].adj.every((a) => g.owner[a] < 0);
   let best: { e: number; kind: 'ponte' | 'nave'; score: number } | null = null;
   for (const e of legalLinks(g.board, g, p)) {
     const kind = linkKind(g.board, g, e)!;
-    if (u[kind] >= LIMIT[kind]) continue;
+    if (u[kind] >= LIMIT[kind] || (kind === 'nave' && !explore)) continue;
     const mine = (v: number) => g.owner[v] === p || vertices[v].edges.some((o) => g.bridges[o] === p);
-    let front = [edges[e].a, edges[e].b].filter((v) => !mine(v));
-    const seen = new Set(front);
+    // Una nave costa metà di un ponte: la distanza si misura in risorse, non in tratti.
+    const step = (o: number) => (linkKind(g.board, g, o) === 'nave' ? 0.5 : 1);
+    let front = [edges[e].a, edges[e].b].filter((v) => !mine(v)).map((v) => ({ v, d: step(e) }));
+    const seen = new Set(front.map((x) => x.v));
     let score = 0;
-    for (let d = 1; d <= 4 && front.length; d++) {
-      // Scoprire un'isola rende subito due risorse e un soffio.
-      if (front.some((v) => vertices[v].hexes.some((h) => g.hidden.includes(h)))) score = Math.max(score, 11 / (d + 0.6));
-      for (const v of front) if (free(v)) score = Math.max(score, spotValue(g, p, v, inc) / (d + 0.6));
-      front = front.filter((v) => g.owner[v] < 0).flatMap((v) => vertices[v].edges.filter((o) => g.bridges[o] < 0)
-        .map((o) => (edges[o].a === v ? edges[o].b : edges[o].a))).filter((v) => !seen.has(v) && !!seen.add(v));
+    for (let hop = 0; hop < 5 && front.length; hop++) {
+      const next: typeof front = [];
+      for (const { v, d } of front) {
+        if (free(v)) score = Math.max(score, spotValue(g, p, v, inc) / (d + 0.6));
+        // Scoprire un'isola rende subito due risorse e un soffio.
+        if (explore && vertices[v].hexes.some((h) => g.hidden.includes(h))) score = Math.max(score, 10 / (d + 0.6));
+        if (g.owner[v] >= 0) continue;
+        for (const o of vertices[v].edges) {
+          const w = edges[o].a === v ? edges[o].b : edges[o].a;
+          if (g.bridges[o] >= 0 || seen.has(w) || d + step(o) > 3.5 || (!explore && step(o) < 1)) continue;
+          seen.add(w); next.push({ v: w, d: d + step(o) });
+        }
+      }
+      front = next;
     }
     if (g.objectives.some((o) => o.id === 'rotta' && o.holder !== p)) score += 0.5;
     if (!best || score > best.score) best = { e, kind, score };
@@ -120,13 +134,13 @@ export function botAction(g: Game, pid: number): Action | null {
   if (g.phase === 'storm') return g.current === pid ? { t: 'storm', ...bestStormHex(g, pid) } : null;
   if (g.phase !== 'main') return null;
 
-  for (const t of g.trades) if (t.from !== pid && !t.yes.includes(pid) && !t.no.includes(pid)) return { t: 'answer', id: t.id, yes: answerTrade(g, p, t) };
+  for (const t of g.trades) if (t.from !== pid && !t.yes.includes(pid) && !t.no.includes(pid) && !t.auto.includes(pid)) return { t: 'answer', id: t.id, yes: answerTrade(g, p, t) };
   if (!canAct(g, p)) return null;
   const mine = g.trades.find((t) => t.from === pid);
   if (mine) {
     const ok = mine.yes.find((q) => has(g.players[q].hand, mine.get));
     if (ok !== undefined && has(p.hand, mine.give)) return { t: 'confirm', id: mine.id, with: ok };
-    if (mine.no.length + mine.yes.length >= g.players.length - 1) return { t: 'cancel', id: mine.id };
+    if (tradeDead(g, mine) || mine.no.length + mine.yes.length + mine.auto.length >= g.players.length - 1) return { t: 'cancel', id: mine.id };
     return null; // aspetta le risposte; l'host annulla dopo qualche secondo
   }
 

@@ -14,7 +14,8 @@ import { hideTip, showTipAt, Tip } from './tip';
 import { Chat, Log } from './Chat';
 import { pips } from '../game/board';
 import { SettingsSheet } from './Settings';
-import { play } from './sound';
+import { play, setTension } from './sound';
+import { missingFor, waysToGet, type Way } from '../game/suggest';
 
 type Build = 'ponte' | 'nave' | 'faro' | 'osservatorio';
 type Sheet = 'impostazioni' | 'scambio' | 'soffio' | 'aiuto' | 'levante' | null;
@@ -25,7 +26,7 @@ const ICONS: Record<'nembora' | 'classica', Record<Build, IconName>> = {
 const buildName = (b: Build) => piece(b).name;
 const buildText = (b: Build) => ({
   ponte: `Collega due punti vicini, lungo la terra. Serve ad arrivare dove vuoi il prossimo ${buildName('faro').toLowerCase()}.`,
-  nave: 'Prosegue il tuo percorso in mare aperto. Arrivando accanto alla nebbia scopri l’isola e ricevi 2 delle sue risorse e un soffio.',
+  nave: 'Prosegue il tuo percorso in mare aperto. Se arrivi accanto alla nebbia scopri l’isola: ricevi 2 delle sue risorse e un soffio, e lì ogni edificio raccoglie 1 risorsa in più.',
   faro: 'Vale 1 punto e raccoglie 1 risorsa da ogni terra che tocca. Va in fondo a un tuo collegamento.',
   osservatorio: `Prende il posto di ${piece('faro').un}: vale 2 punti e raccoglie il doppio.`,
 }[b]);
@@ -41,6 +42,9 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
   const [splash, setSplash] = useState(0);
   const [gain, setGain] = useState<{ id: number; bag: Partial<Bag> } | null>(null);
   const wide = useWide();
+  const [want, setWant] = useState<Build | 'vento' | null>(null);
+  const [skip, setSkip] = useState(-1);
+  const [draft, setDraft] = useState<{ give: Bag; get: Bag } | null>(null);
   const act = (a: Action) => session.send({ t: 'act', a });
   const active = !!mine && canAct(v, mine), myTurn = v.current === v.you;
   const setup = v.phase === 'setup' && myTurn, storming = v.phase === 'storm' && myTurn;
@@ -72,7 +76,7 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
     if (h.terrain === 'ignota') return { title: landName('ignota'), text: `Arriva qui accanto con ${piece('nave').un} per scoprirla: riceverai 2 delle sue risorse e un soffio.` };
     if (!isRes(h.terrain)) return { title: landName(h.terrain), text: 'Non produce nulla.', note: hit };
     const who = [...new Set(h.v.map((x) => v.owner[x]).filter((o) => o >= 0))].map((o) => (o === v.you ? 'tu' : v.players[o].name));
-    return { title: `${landName(h.terrain)}, numero ${h.num}`, text: `Dà ${resName(h.terrain).toLowerCase()} quando i dadi fanno ${h.num} (${pips(h.num)} volte su 36). ${who.length ? 'Ne riceve: ' + who.join(', ') + '.' : 'Nessuno ha costruito qui.'}`, note: hit };
+    return { title: `${landName(h.terrain)}, numero ${h.num}`, text: `Dà ${resName(h.terrain).toLowerCase()} quando i dadi fanno ${h.num} (${pips(h.num)} volte su 36). ${who.length ? 'Ne riceve: ' + who.join(', ') + '.' : 'Nessuno ha costruito qui.'}${board.far?.includes(q.id) ? ' Isola ricca: ogni edificio raccoglie 1 risorsa in più.' : ''}`, note: hit };
   };
   const hover = useRef({ key: '', timer: undefined as ReturnType<typeof setTimeout> | undefined });
   useEffect(() => {
@@ -108,7 +112,7 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
       else { act({ t: setup || mode === 'faro' ? 'faro' : 'osservatorio', v: id }); setMode(null); }
     };
   }, [picks, prefs.quality, prefs.calm, board]);
-  useEffect(() => { if (!active) { setMode(null); setSheet((s) => (s === 'scambio' || s === 'soffio' || s === 'levante' ? null : s)); } }, [active]);
+  useEffect(() => { if (!active) { setMode(null); setWant(null); setSheet((s) => (s === 'scambio' || s === 'soffio' || s === 'levante' ? null : s)); } }, [active]);
   useEffect(() => { if (!storming) setStormHex(-1); }, [storming]);
   useEffect(() => { if ((me?.freeBridges ?? 0) > 0) setMode((m) => (m === 'nave' || !canBuild('ponte') ? 'nave' : 'ponte')); }, [me?.freeBridges]);
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMode(null); setSheet(null); setStormHex(-1); } }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, []);
@@ -133,6 +137,12 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
   useEffect(() => { if (mustMove) { play('turno'); setSplash((n) => n + 1); } }, [mustMove]);
   useEffect(() => { if (!splash) return; const t = setTimeout(() => setSplash(0), 1500); return () => clearTimeout(t); }, [splash]);
   useEffect(() => { if (!gain) return; const t = setTimeout(() => setGain(null), 3200); return () => clearTimeout(t); }, [gain]);
+  // Contano i punti che vedono tutti: la musica non tradisce le reliquie nascoste.
+  const top = [...v.players].sort((a, b) => b.points - a.points)[0], share = v.phase === 'over' || v.phase === 'setup' ? 0 : top.points / v.settings.target;
+  const tension = share >= 0.9 ? 1 : share >= 0.8 ? 0.6 : 0;
+  useEffect(() => setTension(tension), [tension]);
+  useEffect(() => () => setTension(0), []);
+  useEffect(() => { if (tension) p.say(top.id === v.you ? `Sei a ${top.points} punti su ${v.settings.target}!` : `${top.name} è vicino alla vittoria: ${top.points} punti su ${v.settings.target}!`); }, [tension]);
   const chatOpen = wide || side === 'chat';
   useEffect(() => { if (chatOpen) setSeen(p.chat.length); }, [chatOpen, p.chat.length]);
   const unread = chatOpen ? 0 : Math.max(0, p.chat.length - seen);
@@ -162,9 +172,23 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
     if (!mine) return undefined;
     if (left(b) < 1) return 'Hai finito questi pezzi.';
     const l = (b === 'ponte' || b === 'nave') && me?.freeBridges ? '' : lack(COST[b]);
-    return l ? `Ti manca: ${l}.` : b === 'faro' ? 'Nessun punto libero: allunga prima il tuo percorso.' : b === 'ponte' ? 'Non c’è spazio accanto al tuo percorso.' : b === 'nave' ? 'Prima raggiungi la costa: si salpa da un punto affacciato sul mare.' : `Ti serve ${piece('faro').un} da ampliare.`;
+    return l ? `Ti manca: ${l}.${lacks(b) ? ' Premi per vedere come ottenerlo.' : ''}` : b === 'faro' ? 'Nessun punto libero: allunga prima il tuo percorso.' : b === 'ponte' ? 'Non c’è spazio accanto al tuo percorso.' : b === 'nave' ? 'Prima raggiungi la costa: si salpa da un punto affacciato sul mare.' : `Ti serve ${piece('faro').un} da ampliare.`;
   };
   const ready = builds.filter(canBuild);
+  // ---------- Scambio suggerito ----------
+  const hasPlace = (b: Build) => left(b) > 0 && (b === 'ponte' || b === 'nave' ? legalLinks(board, v, v.you, b) : b === 'faro' ? legalFari(board, v, v.you) : legalOsservatori(v, v.you)).length > 0;
+  const lacks = (b: Build) => active && !!me && !canBuild(b) && hasPlace(b);
+  const rates = me ? bag(Object.fromEntries(RES.map((r) => [r, rate(board, v, v.you, r)]))) : bag();
+  const ways = (b: Build | 'vento') => (me ? waysToGet(me.hand, COST[b], rates, v.bank, mine.breath) : []);
+  // Da solo il gioco suggerisce solo quando non c'è altro da costruire e manca poco; su richiesta, sempre.
+  const near = active && me && !ready.length && !mode && skip !== v.round && !v.trades.some((t) => t.from === v.you)
+    ? (['osservatorio', 'faro', 'nave', 'ponte'] as Build[]).filter((b) => builds.includes(b) && lacks(b) && total(missingFor(me.hand, COST[b])) <= 2 && ways(b).length)
+      .sort((a, b) => total(missingFor(me.hand, COST[a])) - total(missingFor(me.hand, COST[b])))[0] : undefined;
+  const goal = active ? want ?? near : undefined, need = goal && me ? missingFor(me.hand, COST[goal]) : null;
+  const take = (w: Way) => {
+    act(w.kind === 'soffio' ? { t: 'breath', res: w.get } : w.kind === 'deposito' ? { t: 'bank', give: w.give, get: w.get } : { t: 'offer', give: w.give, get: w.get });
+    if (w.kind === 'offerta') { setWant(null); setSkip(v.round); }
+  };
   const hint = v.phase === 'setup' ? (setup ? (v.setupVertex < 0 ? 'Tocca un cerchio bianco: riceverai risorse dalle terre vicine' : 'Tocca una delle strisce bianche accanto') : 'Tra poco tocca a te')
     : v.phase === 'roll' ? 'Le terre con il numero uscito danno risorse a chi ha costruito accanto'
       : v.phase === 'storm' ? (myTurn ? 'La terra scelta non produce e prendi una risorsa a un vicino' : 'La terra colpita smetterà di produrre')
@@ -233,6 +257,19 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
 
       {me && mine && (
         <div class="plancia" style={{ '--c': COLORS[mine.color].hex }}>
+          {goal && need && total(need) > 0 && (
+            <div class="consiglio" role="group" aria-label="Scambio suggerito">
+              <p>Per {goal === 'vento' ? 'una carta Vento' : piece(goal).un} ti manca <b>{bagText(need)}</b></p>
+              {ways(goal).map((w) => (
+                <button key={w.kind} class="primario" onClick={() => take(w)}>
+                  {w.kind === 'soffio' ? <>Usa 3 soffi <ResIcon r={w.get} /></> : w.kind === 'deposito' ? <>Deposito: {w.n} <ResIcon r={w.give} /> per 1 <ResIcon r={w.get} /></> : <>Proponi <BagView b={w.give} /> per <BagView b={w.get} /></>}
+                </button>
+              ))}
+              {!ways(goal).length && <span class="nota">Non hai nulla da cedere: aspetta il prossimo tiro.</span>}
+              {ways(goal).some((w) => w.kind === 'offerta') && <button onClick={() => { const w = ways(goal).find((x) => x.kind === 'offerta') as Extract<Way, { kind: 'offerta' }>; setDraft({ give: w.give, get: w.get }); setSheet('scambio'); }}>Modifica</button>}
+              <button class="icona" aria-label="Chiudi il suggerimento" onClick={() => { setWant(null); setSkip(v.round); }}><Icon n="chiudi" size={18} /></button>
+            </div>
+          )}
           <CardTray me={me} active={active} onPlay={(c) => (c === 'levante' ? setSheet('levante') : act({ t: 'card', card: c }))} />
           <div class="mano" aria-label="Le tue risorse">
             {RES.map((r) => <div key={r} class={'risorsa' + (me.hand[r] ? '' : ' vuota')} ><Tip title={resName(r)} text={`Arriva da: ${landName(r).toLowerCase()}. Serve per: ${([...builds, 'vento'] as const).filter((k) => r in COST[k]).map((k) => (k === 'vento' ? 'carta Vento' : buildName(k).toLowerCase())).join(', ')}.`}><ResIcon r={r} size={28} /><b key={me.hand[r]}>{me.hand[r]}</b><span>{resName(r)}</span></Tip>{gain?.bag[r] ? <em key={gain.id}>+{gain.bag[r]}</em> : null}</div>)}
@@ -240,18 +277,18 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
           <div class="comandi">
             {builds.map((b) => (
               <Tip key={b} title={buildName(b)} text={buildText(b)} cost={COST[b]} note={why(b)}>
-                <button class={'costruisci' + (mode === b ? ' scelto' : canBuild(b) ? ' pronto' : '')} disabled={!canBuild(b)} aria-pressed={mode === b} onClick={() => setMode(mode === b ? null : b)}>
+                <button class={'costruisci' + (mode === b ? ' scelto' : canBuild(b) ? ' pronto' : lacks(b) ? ' manca' : '')} disabled={!canBuild(b) && !lacks(b)} aria-pressed={mode === b} onClick={() => { if (canBuild(b)) { setWant(null); setMode(mode === b ? null : b); } else { setMode(null); setWant(want === b ? null : b); } }}>
                   <Icon n={ICONS[getWorld()][b]} /><span>{buildName(b)}</span><Cost c={(b === 'ponte' || b === 'nave') && me.freeBridges ? {} : COST[b]} />
                 </button>
               </Tip>
             ))}
             <Tip title="Compra una carta Vento" text={`Peschi una carta a caso dal mazzo: la giochi dal prossimo turno. Ne restano ${v.deckCount}.`} cost={COST.vento} note={notNow || (!v.deckCount ? 'Il mazzo è finito.' : lack(COST.vento) ? `Ti manca: ${lack(COST.vento)}.` : undefined)}>
-              <button class={'costruisci compra' + (active && v.deckCount && has(me.hand, COST.vento) ? ' pronto' : '')} disabled={!active || !v.deckCount || !has(me.hand, COST.vento)} onClick={() => act({ t: 'buy' })}>
+              <button class={'costruisci compra' + (active && v.deckCount && has(me.hand, COST.vento) ? ' pronto' : active && v.deckCount ? ' manca' : '')} disabled={!active || !v.deckCount} onClick={() => { if (has(me.hand, COST.vento)) act({ t: 'buy' }); else { setMode(null); setWant(want === 'vento' ? null : 'vento'); } }}>
                 <Icon n="vento" /><span>Compra</span><Cost c={COST.vento} />
               </button>
             </Tip>
             <Tip title="Scambia" text="Proponi uno scambio agli altri, oppure cambia le risorse al deposito." note={notNow || undefined}>
-              <button class="costruisci" disabled={!active} onClick={() => setSheet('scambio')}><Icon n="scambio" /><span>Scambia</span></button>
+              <button class="costruisci" disabled={!active} onClick={() => { setDraft(null); setSheet('scambio'); }}><Icon n="scambio" /><span>Scambia</span></button>
             </Tip>
             <Tip title="Soffi" text="Ne ricevi uno quando un tiro non ti dà nulla. Con 3 soffi prendi una risorsa a scelta." note={notNow || (mine.breath < BREATH_COST ? `Ne hai ${mine.breath}, te ne mancano ${BREATH_COST - mine.breath}.` : undefined)}>
               <button class="costruisci" disabled={!active || mine.breath < BREATH_COST} onClick={() => setSheet('soffio')}>
@@ -267,7 +304,7 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
 
       {sheet === 'impostazioni' && <SettingsSheet settings={v.nextSettings ?? lobby.settings} isHost={!!session.host} onSettings={(s) => session.host?.setSettings(s)} prefs={prefs} setPrefs={p.setPrefs} onLeave={p.leave} onClose={() => setSheet(null)} />}
       {sheet === 'aiuto' && <Help v={v} onClose={() => setSheet(null)} />}
-      {sheet === 'scambio' && me && <TradeSheet v={v} hand={me.hand} rates={bag(Object.fromEntries(RES.map((r) => [r, rate(board, v, v.you, r)])))} act={act} onClose={() => setSheet(null)} />}
+      {sheet === 'scambio' && me && <TradeSheet v={v} hand={me.hand} rates={rates} init={draft} act={act} onClose={() => setSheet(null)} />}
       {sheet === 'soffio' && <Modal title="Usa 3 soffi" onClose={() => setSheet(null)}><p>Scegli la risorsa da prendere.</p><div class="riga">{RES.map((r) => <button key={r} disabled={!v.bank[r]} onClick={() => { act({ t: 'breath', res: r }); setSheet(null); }}><ResIcon r={r} />{resName(r)}</button>)}</div></Modal>}
       {sheet === 'levante' && <Levante v={v} onClose={() => setSheet(null)} act={act} />}
       {v.phase === 'discard' && !!mine?.mustDiscard && me && <Discard hand={me.hand} n={mine.mustDiscard} act={act} />}
@@ -383,8 +420,8 @@ function Levante({ v, act, onClose }: { v: View; act: (a: Action) => void; onClo
   );
 }
 
-function TradeSheet({ v, hand, rates, act, onClose }: { v: View; hand: Bag; rates: Bag; act: (a: Action) => void; onClose: () => void }) {
-  const [give, setGive] = useState(bag), [get, setGet] = useState(bag);
+function TradeSheet({ v, hand, rates, init, act, onClose }: { v: View; hand: Bag; rates: Bag; init: { give: Bag; get: Bag } | null; act: (a: Action) => void; onClose: () => void }) {
+  const [give, setGive] = useState(init?.give ?? bag()), [get, setGet] = useState(init?.get ?? bag());
   const g = RES.filter((r) => give[r]), w = RES.filter((r) => get[r]);
   const ok = g.length > 0 && w.length > 0;
   const bank = g.length === 1 && w.length === 1 && total(get) === 1 && give[g[0]] === rates[g[0]] && v.bank[w[0]] > 0;
@@ -405,8 +442,8 @@ function TradeSheet({ v, hand, rates, act, onClose }: { v: View; hand: Bag; rate
 
 const BagView = ({ b }: { b: Bag }) => <span class="sacca">{RES.filter((r) => b[r]).map((r) => <span key={r}>{b[r]}<ResIcon r={r} size={18} /></span>)}</span>;
 function Trades({ v, act, active }: { v: View; act: (a: Action) => void; active: boolean }) {
-  // Le offerte già rifiutate spariscono, così in dieci non si riempie lo schermo.
-  const list = v.trades.filter((t) => v.you >= 0 && !t.no.includes(v.you));
+  // Spariscono le offerte rifiutate e quelle che non si possono accettare perché manca la risorsa.
+  const list = v.trades.filter((t) => v.you >= 0 && !t.no.includes(v.you) && !t.auto.includes(v.you));
   if (!list.length || !v.me) return null;
   return (
     <ul class="offerte" aria-label="Offerte di scambio">
@@ -417,7 +454,7 @@ function Trades({ v, act, active }: { v: View; act: (a: Action) => void; active:
             <b>{own ? 'La tua offerta' : q.name}</b>
             <div class="patto"><span>{own ? 'dai' : 'ricevi'} <BagView b={t.give} /></span><span>{own ? 'per' : 'dai'} <BagView b={t.get} /></span></div>
             {own ? <div class="riga">{t.yes.map((y) => <button key={y} class="primario" disabled={!active} onClick={() => act({ t: 'confirm', id: t.id, with: y })}>Scambia con {v.players[y].name}</button>)}
-              {!t.yes.length && <span class="nota">{t.no.length >= v.players.length - 1 ? 'Nessuno accetta' : 'Aspetto risposte'}</span>}<button onClick={() => act({ t: 'cancel', id: t.id })}>Ritira</button></div>
+              {!t.yes.length && <span class="nota">{t.dead ? 'Nessuno può o vuole accettare' : 'Aspetto risposte'}</span>}<button onClick={() => act({ t: 'cancel', id: t.id })}>Ritira</button></div>
               : said ? <span class="nota">Hai accettato, decide {q.name}</span>
                 : <div class="riga"><button class="primario" disabled={!has(v.me!.hand, t.get)} onClick={() => act({ t: 'answer', id: t.id, yes: true })}>Accetta</button><button onClick={() => act({ t: 'answer', id: t.id, yes: false })}>Rifiuta</button></div>}
           </li>
@@ -434,7 +471,7 @@ function Help({ v, onClose }: { v: View; onClose: () => void }) {
         <p>Vince chi arriva per primo a <b>{v.settings.target} punti</b>. {buildName('faro')} vale 1, {buildName('osservatorio').toLowerCase()} 2, ogni obiettivo 2, ogni reliquia 1.</p>
         <p><b>Produzione.</b> Quando esce il numero di una terra, ogni {buildName('faro').toLowerCase()} sui suoi angoli dà 1 risorsa e ogni {buildName('osservatorio').toLowerCase()} 2. Se non ricevi nulla prendi un soffio: 3 soffi valgono una risorsa a scelta.</p>
         <p><b>Costruzione.</b> Gli edifici vanno collegati al tuo percorso e distano almeno due tratti l’uno dall’altro. Hai {LIMIT.ponte} {piece('ponte').pl}, {LIMIT.faro} {piece('faro').pl} e {LIMIT.osservatorio} {piece('osservatorio').pl}.</p>
-        {v.settings.sea && <p><b>{seaName()}.</b> Hai {LIMIT.nave} {piece('nave').pl}: proseguono il percorso dove non c’è terra, partendo dalla costa. Chi arriva per primo accanto a un’isola nella nebbia la scopre e riceve 2 delle sue risorse e un soffio. Poi su quell’isola può costruire chiunque ci arrivi.</p>}
+        {v.settings.sea && <p><b>{seaName()}.</b> Hai {LIMIT.nave} {piece('nave').pl}: proseguono il percorso dove non c’è terra, partendo dalla costa. Chi arriva per primo accanto a un’isola nella nebbia la scopre e riceve 2 delle sue risorse e un soffio. Le isole lontane sono ricche: ogni edificio vi raccoglie 1 risorsa in più, chiunque lo costruisca.</p>}
         <ul class="listino">{((v.settings.sea ? ['ponte', 'nave', 'faro', 'osservatorio', 'vento'] : ['ponte', 'faro', 'osservatorio', 'vento']) as (Build | 'vento')[]).map((k) => <li key={k}><Icon n={k === 'vento' ? k : ICONS[getWorld()][k]} /><span>{k === 'vento' ? 'Carta Vento' : buildName(k)}</span><Cost c={COST[k]} /></li>)}</ul>
         <p><b>Tempesta.</b> Con un 7 chi ha più di {v.settings.handLimit} risorse ne scarta metà. Chi ha tirato sposta la tempesta: la terra colpita non produce e uno dei vicini perde una risorsa, ma guadagna un soffio.</p>
         {v.objectives.length > 0 && <><p><b>Obiettivi di questa partita.</b> Chi li detiene li perde solo se viene superato.</p>

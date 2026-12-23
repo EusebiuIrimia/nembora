@@ -1,4 +1,5 @@
-import { playMusic } from './music';
+import { playMusic, setTension } from './music';
+export { setTension };
 
 /** Suoni sintetizzati al volo: nessun file da scaricare. */
 let ctx: AudioContext | null = null;

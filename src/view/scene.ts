@@ -29,6 +29,8 @@ export class BoardScene {
   private seaMesh!: THREE.Mesh;
   private skyMesh!: THREE.Mesh;
   private world3: World = 'nembora';
+  /** Nelle mappe grandi i segnali crescono, per restare leggibili da lontano. */
+  private big = 1;
   private swim: THREE.Object3D[] = [];
   private board: Board | null = null;
   private pieces = new Map<string, THREE.Object3D>();
@@ -241,6 +243,8 @@ export class BoardScene {
     const classic = (this.world3 = getWorld()) === 'classica';
     this.seaMesh.visible = classic; this.skyMesh.visible = !classic;
     this.world.clear(); this.pieces.clear(); this.tokens = []; this.balloons = []; this.swim = []; this.grow = []; this.fx = [];
+    const land = b.hexes.filter((h) => h.terrain !== 'mare').length;
+    this.big = land > 60 ? 1.3 : land > 40 ? 1.18 : 1;
     const outline: THREE.Vector3[] = [];
     b.hexes.forEach((h, i) => {
       const x = X(h.x), z = X(h.y);
@@ -262,8 +266,8 @@ export class BoardScene {
         shoal.position.set(x, -0.385, z); this.world.add(shoal);
       }
       if (isRes(h.terrain)) {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(h.num, h.terrain), transparent: true, depthTest: false }));
-        s.position.set(x, 0.5, z); s.scale.set(TOKEN_W, TOKEN_H, 1); s.renderOrder = 1; s.userData.hex = i;
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: numberTexture(h.num, h.terrain, !!b.far?.includes(i)), transparent: true, depthTest: false }));
+        s.position.set(x, 0.5, z); s.scale.set(TOKEN_W * this.big, TOKEN_H * this.big, 1); s.renderOrder = 1; s.userData.hex = i;
         this.tokens.push(s); this.world.add(s);
       }
     });
@@ -377,7 +381,7 @@ export class BoardScene {
       for (const id of h.v) {
         const o = v.owner[id];
         if (o < 0) continue;
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gainTexture(h.terrain, v.level[id], COLORS[v.players[o].color].hex), transparent: true, depthTest: false }));
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gainTexture(h.terrain, v.level[id] + (this.board!.far?.includes(i) ? 1 : 0), COLORS[v.players[o].color].hex), transparent: true, depthTest: false }));
         const from = this.spot({ kind: 'h', id: i }).setY(0.8), to = this.spot({ kind: 'v', id }).setY(1.5);
         s.scale.set(1.5, 0.75, 1); s.renderOrder = 7;
         this.effect(s, 2.4, (k) => {
@@ -441,7 +445,7 @@ export class BoardScene {
     });
     for (const s of this.tokens) {
       const k = this.glow.get(s.userData.hex) ?? 0;
-      const z = 1 + Math.sin(Math.min(1, k) * Math.PI) * 0.4;
+      const z = this.big * (1 + Math.sin(Math.min(1, k) * Math.PI) * 0.4);
       s.scale.set(TOKEN_W * z, TOKEN_H * z, 1);
       if (k > 0) this.glow.set(s.userData.hex, k - dt);
     }
@@ -481,8 +485,8 @@ function pill(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 const FONT = '"Fredoka Variable", system-ui, sans-serif';
 
 /** Segnale di un'isola: a sinistra la risorsa, a destra il numero che la fa produrre. */
-function numberTexture(n: number, res: Res) {
-  return texture(`n${n}${getWorld()}${res}`, 256, 160, (c) => {
+function numberTexture(n: number, res: Res, rich: boolean) {
+  return texture(`n${n}${getWorld()}${res}${rich}`, 256, 160, (c) => {
     const hot = n === 6 || n === 8, p = 6 - Math.abs(7 - n);
     pill(c, 6, 22, 244, 132, 'rgba(40,24,40,.3)');
     pill(c, 6, 12, 244, 132, '#fff8e8');
@@ -492,6 +496,10 @@ function numberTexture(n: number, res: Res) {
     c.font = `700 88px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(String(n), 184, 72);
     for (let i = 0; i < p; i++) { c.beginPath(); c.arc(184 + (i - (p - 1) / 2) * 15, 122, 5.5, 0, 7); c.fill(); }
+    if (rich) {
+      c.fillStyle = '#2ca584'; c.beginPath(); c.arc(224, 32, 30, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.font = `700 36px ${FONT}`; c.fillText('+1', 223, 34);
+    }
   });
 }
 function fogTexture() {

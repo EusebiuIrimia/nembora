@@ -117,6 +117,9 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 .invita { animation: invita 1.3s ease-in-out infinite; } @keyframes invita { 50% { background: var(--coral); } }
 .pallini { display: flex; gap: 4px; height: 22px; align-items: center; } .pallini i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid currentColor; } .pallini .pieno { background: #2ca584; }
 
+.consiglio { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; background: var(--paper); border-radius: 16px; box-shadow: inset 0 0 0 3px #f2b705, var(--shadow); padding: 7px 8px 7px 16px; animation: appare .2s ease-out; }
+.consiglio p b { font-weight: 600; } .consiglio .primario { padding: .3em .8em; } .consiglio .primario svg { background: #fff8e8; border-radius: 6px; padding: 2px; width: 24px; height: 24px; }
+.costruisci.manca { background: #fff0c9; box-shadow: inset 0 0 0 2px #e5c266; }
 .tue-carte { display: flex; align-items: center; gap: 6px; min-height: 42px; overflow-x: auto; }
 .tue-carte .titolo { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; padding: 0 6px; } .tue-carte .con-spiega { display: flex; flex: none; }
 .carta { min-height: 38px; padding: 2px 13px; background: #cfe3f7; border-radius: 9px; box-shadow: inset 0 0 0 2px rgba(44, 39, 66, .16); } .carta:disabled { opacity: .72; } .carta.pronta { box-shadow: inset 0 0 0 2px var(--teal); background: #bfe6e4; }
@@ -150,6 +153,7 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
   .plancia { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); transform: none; max-width: none; padding: 8px; }
   .risorsa { padding: 2px; } .risorsa span { display: none; }
   .comandi { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr 1fr; gap: 5px; } .costruisci { min-width: 0; min-height: 60px; padding: 4px 0; font-size: .72rem; } .grande { grid-column: 1 / -1; min-height: 46px; }
+  .consiglio { position: static; transform: none; width: auto; padding: 6px 6px 6px 10px; font-size: .88rem; } .consiglio p { flex: 1 1 60%; } .consiglio button { min-height: 40px; }
   .reazione { left: auto; right: 2px; } .tue-carte .nota { font-size: .8rem; }
   .comandi:has(> :nth-child(8)) { grid-template-columns: 1fr 1.1fr 1fr 1.4fr 1fr 1.05fr .95fr; } .comandi:has(> :nth-child(8)) .costruisci { font-size: .64rem; }
   .offerte { left: 8px; right: 60px; width: auto; max-width: 340px; bottom: 254px; max-height: 30vh; }
