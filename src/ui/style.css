@@ -17,7 +17,7 @@ button:disabled { opacity: .45; cursor: default; }
 button.primario { background: var(--teal); color: #fff; }
 button.icona { width: 44px; padding: 0; background: transparent; }
 :focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
-input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; border: 2px solid var(--line); border-radius: 12px; background: #fff; }
+input:not([type=radio], [type=range]) { width: 100%; min-height: 44px; padding: .4em .8em; border: 2px solid var(--line); border-radius: 12px; background: #fff; }
 .nota { color: var(--soft); font-size: .92rem; }
 .riga { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pedina { flex: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1.500px solid rgba(44, 39, 66, .35); }
@@ -48,6 +48,12 @@ input:not([type=radio]) { width: 100%; min-height: 44px; padding: .4em .8em; bor
 .segmenti input { position: absolute; opacity: 0; pointer-events: none; }
 .segmenti .attivo { background: var(--teal); color: #fff; } .segmenti label:has(:focus-visible) { outline: 3px solid var(--coral); }
 .scelta:disabled .segmenti { opacity: .65; } .scelta:disabled label { cursor: default; }
+.volume { display: grid; gap: 2px; font-weight: 500; } .volume span { display: flex; justify-content: space-between; } .volume b { font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; }
+.volume input { appearance: none; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer; border-radius: 12px; }
+.volume input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(to right, var(--teal) var(--v), var(--line) var(--v)); }
+.volume input::-moz-range-track { height: 10px; border-radius: 5px; background: linear-gradient(to right, var(--teal) var(--v), var(--line) var(--v)); }
+.volume input::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -8px; border-radius: 50%; background: #fff; border: 4px solid var(--teal); }
+.volume input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--teal); }
 .schede { display: flex; gap: 4px; border-bottom: 2px solid var(--line); }
 .schede button { background: none; border-radius: 0; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--soft); }
 .schede [aria-selected=true] { border-color: var(--teal); color: var(--ink); }

@@ -20,6 +20,15 @@ function Choice<T extends string | number>(p: { label: string; hint?: string; va
   );
 }
 
+function Volume(p: { label: string; value: number; onChange: (v: number) => void }) {
+  const n = Math.round(p.value * 100);
+  return (
+    <label class="volume"><span>{p.label}<b>{n ? `${n}%` : 'Muto'}</b></span>
+      <input type="range" min="0" max="100" step="1" value={n} style={{ '--v': `${n}%` }} aria-valuetext={n ? `${n}%` : 'Muto'} onInput={(e) => p.onChange(Number(e.currentTarget.value) / 100)} />
+    </label>
+  );
+}
+
 const TURN_HINT = {
   classici: 'Un giocatore alla volta tira, scambia e costruisce.',
   simultanei: 'Un solo tiro per giro, poi tutti costruiscono e scambiano insieme.',
@@ -91,8 +100,8 @@ export function SettingsSheet(p: { settings: Settings; onSettings: (s: Settings)
           <div class="impostazioni">
             <Choice label="Qualità grafica" value={p.prefs.quality} hint="Se il telefono si scalda o va a scatti, scegli Leggera." options={[['alta', 'Alta'], ['bassa', 'Leggera']]} onChange={(quality) => p.setPrefs({ ...p.prefs, quality })} />
             <Choice label="Animazioni" value={p.prefs.calm ? 'no' : 'si'} options={[['si', 'Attive'], ['no', 'Ridotte']]} onChange={(v) => p.setPrefs({ ...p.prefs, calm: v === 'no' })} />
-            <Choice label="Musica" value={p.prefs.music} options={[[0, 'Spenta'], [0.25, 'Bassa'], [0.5, 'Media'], [1, 'Alta']]} onChange={(music) => p.setPrefs({ ...p.prefs, music })} />
-            <Choice label="Effetti sonori" value={p.prefs.volume} options={[[0, 'Muto'], [0.25, 'Basso'], [0.5, 'Medio'], [1, 'Alto']]} onChange={(volume) => p.setPrefs({ ...p.prefs, volume })} />
+            <Volume label="Musica" value={p.prefs.music} onChange={(music) => p.setPrefs({ ...p.prefs, music, lastMusic: music || p.prefs.lastMusic })} />
+            <Volume label="Effetti sonori" value={p.prefs.volume} onChange={(volume) => p.setPrefs({ ...p.prefs, volume })} />
           </div>
         )}
         <footer class="riga">

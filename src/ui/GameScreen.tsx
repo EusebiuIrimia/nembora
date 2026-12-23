@@ -229,7 +229,7 @@ export function GameScreen(p: Shared & { table: Table; prefs: Prefs; setPrefs: (
       <nav class="strumenti">
         {!wide && <><Tool n="chat" label="Chat" text="Scrivi agli altri giocatori." badge={unread} onClick={() => setSide(side === 'chat' ? null : 'chat')} />
           <Tool n="registro" label="Cosa succede" text="Tutte le mosse. Toccane una per vederla sulla mappa." onClick={() => setSide(side === 'registro' ? null : 'registro')} /></>}
-        <Tool n={prefs.music ? 'musica' : 'muto'} label={prefs.music ? 'Spegni la musica' : 'Accendi la musica'} text="Il volume si regola nelle Impostazioni." onClick={() => p.setPrefs({ ...prefs, music: prefs.music ? 0 : 0.5 })} />
+        <Tool n={prefs.music ? 'musica' : 'muto'} label={prefs.music ? 'Spegni la musica' : 'Accendi la musica'} text="Il volume si regola nelle Impostazioni." onClick={() => p.setPrefs({ ...prefs, music: prefs.music ? 0 : prefs.lastMusic })} />
         <Tool n="centra" label="Centra la mappa" text="Torna a vedere tutte le isole." onClick={() => scene.current?.fit()} />
         <Tool n="aiuto" label="Regole" text="Come si gioca, costi e obiettivi." onClick={() => setSheet('aiuto')} />
         <Tool n="impostazioni" label="Impostazioni" text="Turni, tempo, grafica, musica e uscita." onClick={() => setSheet('impostazioni')} />
